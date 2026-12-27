@@ -64,7 +64,7 @@ async function openCycle(tx,match,now,{fictionalFixtures=false,random=Math.rando
  cycle=await tx.matchCycle.update({where:{id:cycle.id},data:{status:'LIVE',started_at:now}});
  return openInnings(tx,match,cycle,1,now);
 }
-async function settle(tx,overId,status,bucket,now){const predictions=await tx.prediction.findMany({where:{over_id:overId,status:'PENDING'}});for(const p of predictions){await tx.prediction.updateMany({where:{id:p.id,status:'PENDING'},data:status==='VOID'?{status:'VOID',settled_at:now}:{status:'SCORED',points:predictionPoints(apiBucket[p.bucket],bucket),settled_at:now}})}}
+async function settle(tx,overId,status,bucket,now){const pending={over_id:overId,status:'PENDING'};if(status==='VOID'){await tx.prediction.updateMany({where:pending,data:{status:'VOID',settled_at:now}});return}const groups=await tx.prediction.groupBy({by:['bucket'],where:pending});for(const group of groups){await tx.prediction.updateMany({where:{...pending,bucket:group.bucket},data:{status:'SCORED',points:predictionPoints(apiBucket[group.bucket],bucket),settled_at:now}})}}
 async function stats(tx,inningsId,playerId,changes){const where={innings_id_player_id:{innings_id:inningsId,player_id:playerId}};const create={innings_id:inningsId,player_id:playerId},update={};for(const [k,v] of Object.entries(changes)){if(k==='dismissal_ball_id'){create[k]=v;update[k]=v}else {create[k]=v;update[k]={increment:v}}}await tx.playerInningsStat.upsert({where,create,update})}
 // Each opened over is queued once, in the same transaction as the match pointer.
 async function queuePredictionOpportunity(tx,matchId,previousOverId,seq=null){
@@ -72,8 +72,9 @@ async function queuePredictionOpportunity(tx,matchId,previousOverId,seq=null){
  await tx.outboxEvent.createMany({data:[{match_id:matchId,event_type:'PUSH_PREDICTION_REQUESTED',ball_seq:seq,payload:{overId},idempotency_key:`push-prediction:${overId}`}],skipDuplicates:true});
 }
 /** One atomic tick. When enabled, lock simulator policy before match and over. Caller holds leadership. */
-export async function simulatorTick(db,{matchId='demo',intervalMs=2500,matchGapMs=0,now=new Date(),makeBall=null,fictionalFixtures=false,random=Math.random,summaryAiEnabled=false,visualSimulationEnabled=false,enforcePausePolicy=false}={}){
+export async function simulatorTick(db,{matchId='demo',intervalMs=2500,matchGapMs=0,now=new Date(),makeBall=null,fictionalFixtures=false,random=Math.random,summaryAiEnabled=false,visualSimulationEnabled=false,enforcePausePolicy=false,transactionTimeoutMs=10000}={}){
  if(!Number.isSafeInteger(intervalMs)||intervalMs<1||!Number.isSafeInteger(matchGapMs)||matchGapMs<0||matchGapMs>300000||!Number.isFinite(now.getTime())||makeBall!==null&&typeof makeBall!=='function'||typeof random!=='function')throw Error('Invalid simulator options');
+ if(!Number.isSafeInteger(transactionTimeoutMs)||transactionTimeoutMs<1000||transactionTimeoutMs>60000)throw Error('Invalid simulator transaction timeout');
  let policyVersion=null;
  const result=await db.$transaction(async tx=>{
   if(enforcePausePolicy&&matchId==='demo'){
@@ -150,6 +151,6 @@ export async function simulatorTick(db,{matchId='demo',intervalMs=2500,matchGapM
   await queuePredictionOpportunity(tx,match.id,previousPredictionOverId,seq);
   await tx.match.update({where:{id:match.id},data:{last_seq:seq,next_ball_at:new Date(now.getTime()+(lifecycle.some(x=>x.type==='MATCH_COMPLETED')?Math.max(intervalMs,matchGapMs):intervalMs)),version:{increment:1}}});
   return {status:'committed',seq:Number(seq),inningsComplete:reduced.inningsComplete};
- },{timeout:10000});
+ },{timeout:transactionTimeoutMs});
  return policyVersion===null?result:{...result,policyVersion};
 }
