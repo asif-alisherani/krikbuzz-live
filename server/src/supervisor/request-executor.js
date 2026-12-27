@@ -1,6 +1,6 @@
 import {claimWorkerRequest,finishWorkerRequest} from './request-ledger.js';
 /**
- * Unintegrated development-only execution primitive. This does not own leader
+ * Acknowledgement-gated execution primitive (development or acknowledged competition). This does not own leader
  * election, transport, authorization, process recovery, or a scheduler. Do
  * not expose it until those independent security boundaries are implemented.
  */
