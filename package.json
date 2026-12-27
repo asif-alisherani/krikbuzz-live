@@ -1,0 +1,32 @@
+{
+  "name": "krikbuzz-live",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "client",
+    "server"
+  ],
+  "scripts": {
+    "dev:client": "npm run dev -w client",
+    "dev:server": "node --env-file=.env --watch server/src/index.js",
+    "test": "npm run test -w server",
+    "build": "npm run build -w client",
+    "db:generate": "npm run db:generate -w server",
+    "db:deploy": "node --env-file=.env node_modules/prisma/build/index.js migrate deploy --schema server/prisma/schema.prisma",
+    "dev:simulator": "node --env-file=.env server/src/simulator/index.js",
+    "dev:outbox": "node --env-file=.env server/src/outbox/index.js",
+    "dev:ai": "node --env-file=.env server/src/ai/worker.js",
+    "admin:create": "node --env-file=.env server/src/admin/create-admin.js",
+    "ai:requeue": "node server/src/ai/requeue-cli.js",
+    "dev:push": "node --env-file=.env server/src/push/worker.js",
+    "db:seed-fictional": "node --env-file=.env server/src/fixtures/seed-fictional-pool.js",
+    "dev:admin": "vite --config admin/vite.config.js admin",
+    "build:admin": "vite build --config admin/vite.config.js admin"
+  },
+  "overrides": {
+    "@prisma/config": {
+      "deepmerge-ts": "8.0.3",
+      "effect": "3.22.6"
+    }
+  }
+}

@@ -1,0 +1,67 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {processCommentaryBatch} from '../src/ai/commentary-worker.js';
+
+function fakeDb() {
+  const jobs = [
+    {id: 'job-1', claim_token: 'tok-1', match_id: 'demo', ball_seq: 1, payload: {ballId: 'ball-1'}, attempts: 1},
+    {id: 'job-2', claim_token: 'tok-2', match_id: 'demo', ball_seq: 2, payload: {ballId: 'ball-2'}, attempts: 1}
+  ];
+  const balls = {
+    'ball-1': {id: 'ball-1', match_id: 'demo', seq: 1},
+    'ball-2': {id: 'ball-2', match_id: 'demo', seq: 2}
+  };
+  const updated = [];
+  const createdEvents = [];
+  let claimCalls = 0;
+  const tx = {
+    async $queryRaw() { return [{id: 'leased'}]; },
+    commentary: {async update({where, data}) { updated.push({ball_id: where.ball_id, ...data}); }},
+    outboxEvent: {
+      async create({data}) { createdEvents.push(data); },
+      async update() {}
+    }
+  };
+  const db = {
+    async $queryRaw(strings, ...values) {
+      const sql = strings.join(' ');
+      if (sql.includes('UPDATE outbox_events o SET claim_token')) {
+        claimCalls++;
+        const limit = values.includes(2) ? 2 : 1;
+        return claimCalls === 1 ? jobs.slice(0, Number.isInteger(limit) ? limit : 1) : [];
+      }
+      return [];
+    },
+    async $transaction(fn) { return fn(tx); },
+    ball: {async findUnique({where}) { return balls[where.id] || null; }},
+    outboxEvent: {async updateMany() { return {count: 1}; }}
+  };
+  return {db, updated, createdEvents};
+}
+
+test('commentary batch processes claimed jobs concurrently', async () => {
+  const {db, updated, createdEvents} = fakeDb();
+  let active = 0, maxActive = 0;
+  const generate = async ball => {
+    active++;
+    maxActive = Math.max(maxActive, active);
+    await new Promise(r => setTimeout(r, 40));
+    active--;
+    return `Boundary! ${ball.id}`;
+  };
+  const count = await processCommentaryBatch(db, generate, {concurrency: 2});
+  assert.equal(count, 2);
+  assert.equal(maxActive, 2);
+  assert.equal(updated.length, 2);
+  assert.ok(updated.every(u => u.source === 'AI' && u.status === 'READY'));
+  assert.equal(createdEvents.length, 2);
+  assert.ok(createdEvents.every(e => e.event_type === 'COMMENTARY_READY'));
+});
+
+test('commentary batch with concurrency 1 keeps sequential semantics', async () => {
+  const {db, updated} = fakeDb();
+  const generate = async ball => `Shot ${ball.id}`;
+  const count = await processCommentaryBatch(db, generate, {});
+  assert.equal(count, 1);
+  assert.equal(updated.length, 1);
+});

@@ -1,0 +1,5 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';import {createGeminiModerator} from '../src/ai/moderation.js';
+const reply=value=>async()=>({ok:true,json:async()=>({candidates:[{content:{parts:[{text:value}]}}]})});
+test('moderation fails closed without provider configuration',async()=>{await assert.rejects(createGeminiModerator()('hello'))});
+test('moderation accepts only strict allow/block JSON',async()=>{assert.equal(await createGeminiModerator({apiKey:'fake',fetchImpl:reply('{"decision":"allow"}')})('hello'),'allow');assert.equal(await createGeminiModerator({apiKey:'fake',fetchImpl:reply('{"decision":"block"}')})('bad'),'block');for(const value of ['not JSON','{"decision":"maybe"}','{"decision":"allow","extra":1}'])await assert.rejects(createGeminiModerator({apiKey:'fake',fetchImpl:reply(value)})('hello'))});
+test('moderation errors fail closed',async()=>{await assert.rejects(createGeminiModerator({apiKey:'fake',fetchImpl:async()=>({ok:false})})('hello'));assert.throws(()=>createGeminiModerator({apiKey:'fake',model:'../../escape'}))});

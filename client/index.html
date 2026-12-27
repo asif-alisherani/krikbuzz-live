@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101311">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/png" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<title>Krikbuzz Live</title>
+<style>
+body{margin:0;background:#101311}
+#launch{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;background:#101311;color:white;font:700 20px system-ui}
+#launch video{height:clamp(180px,36vh,320px);width:180px;object-fit:contain}
+#launch em{color:#b3ff00}
+#launch a{color:#b3ff00;font-size:14px;margin-top:24px}
+@media(prefers-reduced-motion:reduce){#launch video{display:none}#launch:before{content:'';background:center/contain no-repeat url(/logo.png);width:100px;height:120px;margin-bottom:20px}}
+</style>
+</head>
+<body>
+<div id="root"><div id="launch" role="status"><video muted autoplay loop playsinline poster="/logo.png" aria-hidden="true"><source src="/launch.mp4" type="video/mp4" media="(prefers-reduced-motion:no-preference)"></video><span>krikbuzz <em>live</em></span><a href="/">Reload / फिर खोलें</a></div></div>
+<script type="module" src="/src/main.jsx"></script>
+</body></html>

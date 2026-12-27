@@ -1,0 +1,79 @@
+{
+  "matches": 5000,
+  "model": "legacy generic",
+  "disclaimer": "Synthetic independent outcomes from the same simplified legacy delivery distribution; not real-world calibration or evidence for fictional skill model.",
+  "groups": {
+    "first": {
+      "checkpoints": 5000,
+      "brier": 0.4395,
+      "buckets": [
+        {
+          "range": "0-20%",
+          "count": 376,
+          "meanPredicted": 13.5,
+          "observed": 13
+        },
+        {
+          "range": "20-40%",
+          "count": 1121,
+          "meanPredicted": 30.7,
+          "observed": 29
+        },
+        {
+          "range": "40-60%",
+          "count": 1718,
+          "meanPredicted": 50.1,
+          "observed": 50.9
+        },
+        {
+          "range": "60-80%",
+          "count": 1461,
+          "meanPredicted": 69.2,
+          "observed": 69.5
+        },
+        {
+          "range": "80-100%",
+          "count": 324,
+          "meanPredicted": 84.9,
+          "observed": 87.3
+        }
+      ]
+    },
+    "chase": {
+      "checkpoints": 4890,
+      "brier": 0.2629,
+      "buckets": [
+        {
+          "range": "0-20%",
+          "count": 1522,
+          "meanPredicted": 6.7,
+          "observed": 6.6
+        },
+        {
+          "range": "20-40%",
+          "count": 665,
+          "meanPredicted": 29.8,
+          "observed": 29
+        },
+        {
+          "range": "40-60%",
+          "count": 575,
+          "meanPredicted": 49.9,
+          "observed": 50.4
+        },
+        {
+          "range": "60-80%",
+          "count": 631,
+          "meanPredicted": 70.4,
+          "observed": 71.9
+        },
+        {
+          "range": "80-100%",
+          "count": 1497,
+          "meanPredicted": 94.3,
+          "observed": 93.5
+        }
+      ]
+    }
+  }
+}

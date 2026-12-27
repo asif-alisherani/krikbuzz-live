@@ -1,0 +1,126 @@
+name: Build and test
+on:
+  push:
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: krikbuzz
+          POSTGRES_PASSWORD: ci_only_password
+          POSTGRES_DB: krikbuzz_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U krikbuzz -d krikbuzz_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s
+          --health-timeout 3s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://krikbuzz:ci_only_password@localhost:5432/krikbuzz_test?schema=public
+      TEST_DATABASE_URL: postgresql://krikbuzz:ci_only_password@localhost:5432/krikbuzz_test?schema=public
+      TEST_SIMULATION_DATABASE_URL: postgresql://krikbuzz:ci_only_password@localhost:5432/krikbuzz_sim?schema=public
+      TEST_CONTINUITY_DATABASE_URL: postgresql://krikbuzz:ci_only_password@localhost:5432/krikbuzz_continuity?schema=public
+      TEST_RANKING_DATABASE_URL: postgresql://krikbuzz:ci_only_password@localhost:5432/krikbuzz_ranking?schema=public
+      TEST_PROFILE_DATABASE_URL: postgresql://krikbuzz:ci_only_password@localhost:5432/krikbuzz_profile?schema=public
+      TEST_FAVORITES_DATABASE_URL: postgresql://krikbuzz:ci_only_password@localhost:5432/krikbuzz_favorites?schema=public
+      TEST_DB_TARGET_A_URL: postgresql://krikbuzz:ci_only_password@localhost:5432/krikbuzz_db_target_a?schema=public
+      TEST_DB_TARGET_B_URL: postgresql://krikbuzz:ci_only_password@localhost:5432/krikbuzz_db_target_b?schema=public
+      TEST_PRIVILEGE_DATABASE_URL: postgresql://krikbuzz:ci_only_password@localhost:5432/kb_privtest_ci?schema=public
+      TEST_BACKUP_DATABASE_URL: postgresql://krikbuzz:ci_only_password@localhost:5432/kb_backuptest_ci?schema=public
+      TEST_RESTORE_DATABASE_URL: postgresql://krikbuzz:ci_only_password@localhost:5432/krikbuzz_restore_ci?schema=public
+      TEST_ADMIN_E2E_DATABASE_URL: postgresql://krikbuzz:ci_only_password@localhost:5432/krikbuzz_admin_e2e?schema=public
+      TEST_SUPERVISOR_RECOVERY_API_DATABASE_URL: postgresql://krikbuzz:ci_only_password@localhost:5432/krikbuzz_supervisor_recovery_api?schema=public
+      TEST_SUPERVISOR_PROCESS_DATABASE_URL: postgresql://krikbuzz:ci_only_password@localhost:5432/krikbuzz_supervisor_process?schema=public
+      TEST_SUPERVISOR_RECOVERY_DATABASE_URL: postgresql://krikbuzz:ci_only_password@localhost:5432/krikbuzz_supervisor_recovery?schema=public
+      TEST_WORKER_LOCK_DATABASE_URL: postgresql://krikbuzz:ci_only_password@localhost:5432/krikbuzz_worker_lock?schema=public
+      TEST_SUPERVISOR_CRASH_DATABASE_URL: postgresql://krikbuzz:ci_only_password@localhost:5432/krikbuzz_supervisor_crash?schema=public
+      TEST_SUPERVISOR_SERVICE_DATABASE_URL: postgresql://krikbuzz:ci_only_password@localhost:5432/krikbuzz_supervisor_service?schema=public
+      TEST_SUPERVISOR_OWNERSHIP_DATABASE_URL: postgresql://krikbuzz:ci_only_password@localhost:5432/krikbuzz_supervisor_owner?schema=public
+      TEST_SUPERVISOR_EXECUTOR_DATABASE_URL: postgresql://krikbuzz:ci_only_password@localhost:5432/krikbuzz_supervisor_exec?schema=public
+      TEST_SUPERVISOR_DATABASE_URL: postgresql://krikbuzz:ci_only_password@localhost:5432/krikbuzz_supervisor?schema=public
+      TEST_AI_CONTROL_DATABASE_URL: postgresql://krikbuzz:ci_only_password@localhost:5432/krikbuzz_ai_control?schema=public
+      TEST_PAUSE_DATABASE_URL: postgresql://krikbuzz:ci_only_password@localhost:5432/krikbuzz_pause?schema=public
+      TEST_MONITOR_DATABASE_URL: postgresql://krikbuzz:ci_only_password@localhost:5432/krikbuzz_monitor?schema=public
+      TEST_POLICY_DATABASE_URL: postgresql://krikbuzz:ci_only_password@localhost:5432/krikbuzz_policy?schema=public
+      TEST_REDIS_URL: redis://localhost:6379
+      PGPASSWORD: ci_only_password
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: npm run db:generate
+      - name: Create isolated disposable databases and apply migrations
+        shell: bash
+        run: |
+          set -euo pipefail
+          for db in krikbuzz_test krikbuzz_sim krikbuzz_continuity krikbuzz_ranking krikbuzz_profile krikbuzz_favorites krikbuzz_browser krikbuzz_policy krikbuzz_monitor krikbuzz_pause krikbuzz_ai_control krikbuzz_supervisor krikbuzz_supervisor_exec krikbuzz_supervisor_owner krikbuzz_supervisor_service krikbuzz_supervisor_crash krikbuzz_worker_lock krikbuzz_supervisor_recovery krikbuzz_supervisor_process krikbuzz_supervisor_recovery_api krikbuzz_admin_e2e kb_privtest_ci kb_backuptest_ci krikbuzz_db_target_a krikbuzz_db_target_b; do
+            if [ "$db" != krikbuzz_test ]; then createdb -h localhost -U krikbuzz "$db"; fi
+            export DATABASE_URL="postgresql://krikbuzz:ci_only_password@localhost:5432/$db?schema=public"
+            npx prisma migrate deploy --schema server/prisma/schema.prisma
+            psql -h localhost -U krikbuzz -d "$db" -v ON_ERROR_STOP=1 -f server/sql/demo_seed.sql
+            psql -h localhost -U krikbuzz -d "$db" -v ON_ERROR_STOP=1 -f server/sql/schema_smoke.sql
+            node server/src/fixtures/seed-fictional-pool.js
+          done
+          createdb -h localhost -U krikbuzz krikbuzz_restore_ci
+      - name: Fresh and populated migration / repeat seed checks
+        run: PGHOST=127.0.0.1 PGPORT=5432 PGUSER=krikbuzz scripts/local-migration-seed-check.sh
+      - name: Full server suite, fail on skips
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm test | tee server-test.log
+          if grep -Eq '^# skipped [1-9]|# SKIP' server-test.log; then echo 'Unexpected skipped tests'; exit 1; fi
+      - run: npm run build
+      - run: npm run build:admin
+      - run: node --test client/tests/notification-i18n.test.cjs client/tests/recorded-i18n.test.mjs
+      - run: node scripts/audit-hindi-strings.cjs
+      - run: node scripts/audit-server-errors-hindi.mjs
+      - run: node scripts/audit-admin-hindi.mjs
+      - run: python scripts/ops-tests/test-runtime-grants.py
+      - run: python scripts/ops-tests/test-backup-restore-isolated.py
+      - run: node --test client/tests/server-error-i18n.test.mjs
+      - run: npm audit
+      - run: python -m pip install 'playwright==1.51.0' PyYAML
+      - run: python -m playwright install --with-deps chromium
+      - name: Browser, responsive and PWA checks
+        shell: bash
+        env:
+          DATABASE_URL: postgresql://krikbuzz:ci_only_password@localhost:5432/krikbuzz_browser?schema=public
+          REDIS_URL: redis://localhost:6379
+          JWT_SECRET: ci-only-placeholder-secret-32-characters-long
+          APP_ORIGIN: http://localhost:5173
+          WS_ALLOWED_ORIGINS: http://localhost:5173
+        run: |
+          set -euo pipefail
+          node server/src/index.js > /tmp/krikbuzz-api.log 2>&1 & api=$!
+          node server/src/simulator/index.js > /tmp/krikbuzz-simulator.log 2>&1 & sim=$!
+          node server/src/outbox/index.js > /tmp/krikbuzz-outbox.log 2>&1 & outbox=$!
+          npm run dev:client > /tmp/krikbuzz-vite.log 2>&1 & vite=$!
+          npm run dev:admin > /tmp/krikbuzz-admin.log 2>&1 & admin=$!
+          node scripts/pwa-test-server.mjs > /tmp/krikbuzz-pwa.log 2>&1 & pwa=$!
+          trap 'kill $api $sim $outbox $vite $admin $pwa 2>/dev/null || true' EXIT
+          for port in 3000 5173 5174 4173; do
+            path=/; if [ "$port" = 3000 ]; then path=/api/ready; fi
+            ready=0
+            for i in $(seq 1 60); do if curl -fsS "http://localhost:$port$path" >/dev/null 2>&1; then ready=1; break; fi; sleep 1; done
+            if [ "$ready" != 1 ]; then cat /tmp/krikbuzz-*.log; exit 1; fi
+          done
+          for script in scripts/test-*.py; do echo "Running $script"; python "$script"; done
+          python admin/tests/browser.py
+          python scripts/check-deployment.py
+      - name: Isolated real admin supervisor browser journey
+        run: python admin/tests/real_backend.py

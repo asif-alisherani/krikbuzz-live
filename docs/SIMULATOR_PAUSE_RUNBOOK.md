@@ -1,0 +1,23 @@
+# Simulator pause and resume — batch 4
+
+This feature is for **authorized, isolated development/testing only**. The official contest rules are not available; do not pause a mandatory contest simulator. Competition mode is the default and the policy API rejects pause and resume requests. Process start/restart controls through a restricted supervisor are not implemented; the existing legacy start endpoint is not a new audited supervisor.
+
+## Prerequisites and safe rollout
+
+- Back up and migrate the isolated database first. Deploy the updated API **and every simulator worker** before relying on pause. Old workers do not take the policy lock and can continue delivering balls. Do not mix old and new workers or mismatched modes. Ensure API and workers use the same database and both start with `NODE_ENV=development` (or `test`) and `SERVICE_OPERATING_MODE=development`. Never use this mode on production systems. In competition mode the updated worker ignores stored pause intent, even if a development environment previously wrote one.
+- When starting an updated development worker, an existing stored `simulator` desired value of `false` immediately pauses it. Null or true allows progress. Inspect the policy before changing modes or upgrading. A missing/unreadable policy makes an updated development worker fail closed for its tick; production behavior is not governed by that policy.
+- Use the separate admin app. A protected policy change requires the current version and a reason. Only admins can act; competition mode, invalid requests, stale versions, role changes and rate limiting are enforced server-side. The policy update and success audit are atomic. See `ADMIN_SERVICE_POLICY.md` for audit limits.
+
+## Behavior
+
+`POST /api/admin/simulator/pause` and `POST /api/admin/simulator/resume` accept exactly `{ "expectedVersion": 0, "reason": "Isolated pause test" }` (the expected version must match the current simulator policy). The version is available from `GET /api/admin/service-policies`. The generic simulator-policy PUT remains supported and has the same effect. A successful response means the desired value and audit were recorded; `confirmation: pending` is not a claim that a particular process is alive or has obeyed it.
+
+In updated development workers, each simulator transaction acquires the simulator-policy row lock **before** the match/over locks. A pause request acquires the same policy row lock: an already-running transaction completes before the pause write commits, and later transactions observe the pause and do not change match state. This includes initialization and cycle transitions. The worker stays alive, holds simulator leadership and keeps reporting; the last delivery sequence, match, over and existing prediction records are preserved. Other users may still submit or remove whatever the application otherwise permits while a match is paused. Resume allows the same worker to continue from committed state; overdue deliveries may resume promptly. Resume does not start a stopped worker. In development mode the legacy start endpoint returns 409 while pause is requested.
+
+The dashboard displays desired and last observed state. A matching **fresh** heartbeat with the same policy version can show `paused` or `active` as the *last worker observation*. Missing, stale, mismatched or unavailable heartbeat means unknown, not stopped; a recent heartbeat is not proof that the process is still alive at this instant. Redis is not the authority for pause: PostgreSQL is. The shared heartbeat can mask failures when multiple instances or multiple installations are misconfigured. See `ADMIN_OBSERVABILITY.md`.
+
+## Local verification and limitations
+
+`server/tests/simulator-pause.integration.test.js` requires a dedicated disposable local `TEST_PAUSE_DATABASE_URL` and local `TEST_REDIS_URL`; it creates users, runs a real simulator and deliberately holds a match lock. It checks that pause waits behind an in-flight transaction, then verifies frozen sequence and prediction state, a fresh version-matched heartbeat, worker restart while paused, resume, sequence continuity, audit outcomes and fail-closed missing policy. It also verifies the competition-mode bypass of old development pause intent. Tests must never use a production or valuable database.
+
+This is not a process supervisor, a full restart feature, a guarantee against direct database writes or another implementation bypassing the lock, or hosted/failure-injection validation. Forced shutdown, network partitions, untrusted DB users, multiple incompatible versions, production access control and official acceptance need separate staging testing. Raw live secrets and real fan details should never be placed in test evidence or chat.

@@ -1,0 +1,7 @@
+{"dataset":{"cycles":15,"users":60,"predictions":900,"match":"bench-b1e060b6-d118-46d7-8c4f-8348d2c53372"},"note":"local in-process HTTP; synthetic data; limiter mocked; no TLS, Redis or network latency"}
+{"name":"lifetime leaderboard","requests":100,"p50_ms":178.9,"p95_ms":231.5,"max_ms":298.3,"statuses":{"200":100}}
+{"name":"weekly leaderboard","requests":100,"p50_ms":169.1,"p95_ms":207.8,"max_ms":236.7,"statuses":{"200":100}}
+{"name":"archive team and dates","requests":100,"p50_ms":32.7,"p95_ms":52.6,"max_ms":59.5,"statuses":{"200":100}}
+{"name":"personal history filtered","requests":100,"p50_ms":52.8,"p95_ms":66.7,"max_ms":67.8,"statuses":{"200":100}}
+{"name":"avatar uploads, concurrency 2","requests":40,"p50_ms":41.2,"p95_ms":73.3,"max_ms":86,"statuses":{"200":40}}
+{"name":"avatar uploads, concurrency 10","requests":40,"p50_ms":25.8,"p95_ms":113.1,"max_ms":132.6,"statuses":{"200":4,"503":36}}

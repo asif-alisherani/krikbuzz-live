@@ -1,0 +1,9 @@
+# Temporary host Nginx HTTP-only ACME bootstrap; replace FQDN before review.
+# Do not serve the app until the HTTPS configuration and certificate are installed.
+server {
+    listen 80;
+    listen [::]:80;
+    server_name REPLACE_WITH_FQDN;
+    location ^~ /.well-known/acme-challenge/ { root /var/www/letsencrypt; }
+    location / { return 503; }
+}

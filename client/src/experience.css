@@ -1,0 +1,87 @@
+/* Shared fan interaction and layout refinements */
+html{scroll-padding:90px 0 108px;color-scheme:dark}
+#page-content:focus{outline:none}
+.skip-link{position:fixed;z-index:25;left:12px;top:8px;transform:translateY(-160%);padding:12px 20px;border-radius:10px;color:#111;background:var(--acid)}
+.skip-link:focus{transform:none}
+:focus-visible{outline:3px solid var(--acid);outline-offset:3px}
+button:focus-visible{box-shadow:0 0 0 2px #0b1008}
+button{touch-action:manipulation;transition:background-color .16s,color .16s,transform .16s}
+button:active:not(:disabled){transform:scale(.985)}
+button:disabled{cursor:not-allowed}
+.shell main{min-width:0}
+.shell aside{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.shell aside nav{flex-shrink:0}
+.shell .content{padding-top:18px}
+.screen-tools,.screen-tools .language-setting{display:flex;align-items:center;gap:12px;justify-content:space-between;flex-wrap:wrap;margin:0}
+.screen-tools{margin-bottom:16px}
+.screen-tools .language-setting{margin-left:auto;justify-content:end;color:var(--muted);font-size:12px}
+.screen-tools .language-setting p{max-width:55ch;font-size:12px;line-height:1.5}
+.screen-tools select,.screen-tools .back-button{margin:0;min-height:40px;padding:7px 12px;border-radius:12px;border:1px solid #46533d;background:#1a2018;color:var(--text)}
+.screen-tools .back-button:disabled{visibility:hidden;position:absolute}
+.home-heading{margin:0 0 20px}
+.home-heading h1{margin:0}
+.home-heading .live-status.connected{color:#c2fa77;background:#1d2c16;border:1px solid #405e2a}
+.fixture-image:after{background:linear-gradient(#06090870,transparent 58%,#10161080)}
+.fixture-teams{background:#202a1a;color:#f2f8ee;grid-template-columns:minmax(0,1fr) 60px minmax(0,1fr);padding:18px 12px}
+.fixture-teams strong{overflow-wrap:anywhere;font-size:13px;letter-spacing:0;text-transform:none}
+.fixture-teams>div:nth-child(2) strong{font-size:10px;color:var(--acid)}
+.fixture-teams .team-chip{background:var(--acid);color:#141b0e;font-weight:900;min-width:50px;width:auto;padding:8px}
+.fixture-teams .team-versus{color:#c3ccba;background:transparent}
+.fixture-bottom{background:#191f17;color:#fff;padding:20px;align-items:end}
+.fixture-bottom strong,.fixture-bottom b{font-variant-numeric:tabular-nums}
+.fixture-bottom strong{color:var(--acid);font-size:34px}
+.fixture-bottom b{font:800 20px Manrope,system-ui}
+.fixture-bottom span{color:#c4d1b9}
+.fixture-open,.fixture-open:hover{justify-content:center;min-height:46px;background:var(--acid);color:#0f1708;font-size:14px;border:0}
+.fixture-open:hover{background:#cbff56}
+.quick-links{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.quick-links button{border:1px solid #414c38;color:var(--text);background:#1c221a;min-height:48px;padding:12px 10px;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:13px;font-weight:700;text-align:left;border-radius:14px}
+.quick-links button span{color:var(--acid);font-size:17px}
+.quick-links button:hover{background:#2a3524}
+.next-match{color:var(--acid);font-weight:700;font-variant-numeric:tabular-nums}
+.kb-skeleton{display:grid;gap:14px;min-height:300px;align-content:center}
+.kb-skeleton i{display:block;height:20px;border-radius:10px;background:linear-gradient(110deg,#2a3326 30%,#3b4535 48%,#2a3326 66%);background-size:220% 100%;animation:kb-shine 1.7s linear infinite}
+.kb-skeleton i:first-of-type{height:130px}
+.kb-skeleton i:last-child{width:60%}
+@keyframes kb-shine{to{background-position:-220% 0}}
+main.language-welcome{display:grid;place-items:center;min-height:100svh;padding:24px;max-width:none;margin:0;background:linear-gradient(0deg,#080d09ee,#0a120bc9),url('/stadium-night.jpg') center/cover}
+.welcome-card{width:min(100%,520px);padding:clamp(22px,5vw,44px);background:#101710f5;border:1px solid #46543b;border-radius:28px;box-shadow:0 28px 90px #0007}
+.welcome-brand{display:flex;align-items:center;gap:12px;margin-bottom:38px;font-size:19px}
+.welcome-brand em{color:var(--acid)}
+.welcome-brand img{width:56px;height:64px;object-fit:contain}
+.welcome-card h1{font:800 clamp(23px,4vw,32px)/1.4 Manrope,system-ui;text-transform:none;letter-spacing:-.6px}
+.welcome-card p{line-height:1.65;color:#c4cdbd;margin:16px 0 26px}
+.welcome-card>div:last-child{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.welcome-card button{min-width:0;min-height:50px}
+.welcome-card button+button{background:#26341d;color:#ddffac;border:1px solid #71895b}
+.match-tabs{overflow-x:auto;scrollbar-width:thin}
+.match-tabs button{min-height:42px}
+.table-scroll{overscroll-behavior-inline:contain}
+.auth-dialog{max-height:90dvh;overflow-y:auto}
+.auth-dialog .check{min-height:38px;display:flex;align-items:center;gap:10px}
+.auth-dialog .check input{width:18px;height:18px;flex-shrink:0;accent-color:var(--acid)}
+:lang(hi) h1,:lang(hi) h2,:lang(hi) h3{line-height:1.35;letter-spacing:normal}
+:lang(hi) .bottom button span{font-size:11px}
+@media(max-width:760px){
+ .shell .content{padding-bottom:calc(96px + env(safe-area-inset-bottom));padding-top:12px}
+ .home-layout .home-side{display:flex;flex-direction:column;gap:14px}
+ .screen-tools{gap:6px;margin-bottom:12px}
+ .screen-tools .language-setting{gap:6px;font-size:11px}
+ .screen-tools select,.screen-tools .back-button{padding:7px 9px}
+ .live-ticker{display:grid;grid-template-columns:1fr auto;gap:3px 10px;align-items:center}
+ .live-ticker button{min-height:30px;grid-area:1/2/3/3;max-width:94px;white-space:normal;text-align:right}
+ .live-ticker strong{grid-column:1}
+ .live-ticker .ticker-label{font-size:9px}
+ .live-ticker .ticker-teams{font-size:12px}
+ .home-heading{margin-bottom:14px}
+ .fixture-image{height:130px}
+ .fixture-bottom{padding:15px 14px}
+ .fixture-bottom b{font-size:16px}
+ .fixture-bottom strong{font-size:28px}
+ .quick-links button{flex-wrap:wrap;font-size:12px;gap:3px;padding:10px}
+ .header-actions .auth-button,.menu-toggle,.header-avatar{min-height:40px}
+ .bottom button{min-height:44px}
+ input:not([type=checkbox]):not([type=radio]),textarea{font-size:16px}
+}
+@media(max-width:375px){.header-connection{display:none}.quick-links button span{display:none}.fixture-teams strong{font-size:12px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}

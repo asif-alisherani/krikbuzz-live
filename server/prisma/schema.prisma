@@ -1,0 +1,826 @@
+// Prisma 6.19 schema. SQL migration is canonical for checks/partial indexes.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  FAN
+  ADMIN
+  @@map("user_role")
+}
+
+enum MatchStatus {
+  SCHEDULED
+  LIVE
+  COMPLETED
+  @@map("match_status")
+}
+
+enum ResultType {
+  TEAM_A_WIN
+  TEAM_B_WIN
+  TIE
+  @@map("result_type")
+}
+
+enum OverStatus {
+  OPEN
+  STARTED
+  COMPLETE
+  VOID
+  @@map("over_status")
+}
+
+enum RunBucket {
+  LOW
+  MID
+  HIGH
+  @@map("run_bucket")
+}
+
+enum PredictionStatus {
+  PENDING
+  SCORED
+  VOID
+  @@map("prediction_status")
+}
+
+enum ExtraType {
+  WIDE
+  NO_BALL
+  @@map("extra_type")
+}
+
+enum WicketType {
+  BOWLED
+  CAUGHT
+  LBW
+  STUMPED
+  @@map("wicket_type")
+}
+
+enum AIStatus {
+  PENDING
+  READY
+  FAILED
+  @@map("ai_status")
+}
+
+enum AISource {
+  AI
+  FALLBACK
+  @@map("ai_source")
+}
+
+enum JobStatus {
+  PENDING
+  RUNNING
+  SUCCEEDED
+  FAILED
+  @@map("job_status")
+}
+
+enum AIOperation {
+  COMMENTARY
+  ASK
+  MODERATION
+  INNINGS_SUMMARY
+  @@map("ai_operation")
+}
+
+enum NotificationType {
+  WICKET
+  PREDICTION_OPEN
+  PREDICTION_RESULT
+  INNINGS_END
+  MATCH_END
+  @@map("notification_type")
+}
+
+model User {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email_normalized String @unique(map: "uq_users_email_normalized")
+  display_name String
+  password_hash String
+  role UserRole @default(FAN)
+  is_active Boolean @default(true)
+  avatar_url String?
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+  refs_match_reactions MatchReaction[]
+  refs_match_poll_votes MatchPollVote[]
+  refs_predictions_user_id Prediction[] @relation("predictions_user_id")
+  refs_chat_messages_user_id ChatMessage[] @relation("chat_messages_user_id")
+  refs_user_preferences_user_id UserPreference? @relation("user_preferences_user_id")
+  refs_user_notifications_user_id UserNotification[] @relation("user_notifications_user_id")
+  refs_push_subscriptions_user_id PushSubscription[] @relation("push_subscriptions_user_id")
+  refs_ai_usage_logs_user_id AIUsageLog[] @relation("ai_usage_logs_user_id")
+  refs_login_attempts_user_id LoginAttempt[] @relation("login_attempts_user_id")
+  refs_password_reset_tokens_user_id PasswordResetToken[] @relation("password_reset_tokens_user_id")
+  refs_reports_reporter_id UserReport[] @relation("user_reports_reporter_id")
+  refs_reports_target_user_id UserReport[] @relation("user_reports_target_user_id")
+  refs_session_revocations_user_id UserSessionRevocation[] @relation("user_session_revocations_user_id")
+  refs_fixture_mode_settings_updated_by FixtureModeSetting[] @relation("fixture_mode_settings_updated_by")
+  @@map("users")
+}
+
+model Team {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name String
+  short_name String @unique(map: "uq_teams_short_name")
+  logo_url String?
+  city String?
+  jersey_primary String?
+  jersey_secondary String?
+  description String?
+  is_active Boolean @default(true)
+  is_fictional_pool Boolean @default(false)
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  refs_players_team_id Player[] @relation("players_team_id")
+  refs_matches_team_a_id Match[] @relation("matches_team_a_id")
+  refs_matches_team_b_id Match[] @relation("matches_team_b_id")
+  refs_match_cycles_winner_team_id MatchCycle[] @relation("match_cycles_winner_team_id")
+  refs_innings_batting_team_id Innings[] @relation("innings_batting_team_id")
+  refs_innings_bowling_team_id Innings[] @relation("innings_bowling_team_id")
+  @@index([is_fictional_pool, is_active], map: "ix_teams_fictional_active")
+  @@map("teams")
+}
+
+model Player {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  team_id String @db.Uuid
+  name String
+  batting_order Int @db.SmallInt
+  avatar_url String?
+  jersey_number Int? @db.SmallInt
+  role String?
+  batting_style String?
+  bowling_style String?
+  batting_skill Int? @db.SmallInt
+  bowling_skill Int? @db.SmallInt
+  fielding_skill Int? @db.SmallInt
+  aggression Int? @db.SmallInt
+  consistency Int? @db.SmallInt
+  is_active Boolean @default(true)
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  @@unique([team_id, batting_order], map: "uq_players_team_id_batting_order")
+  @@unique([id, team_id], map: "uq_players_id_team")
+  rel_team_id Team @relation("players_team_id", fields: [team_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_players_team_id")
+  refs_innings_striker_id Innings[] @relation("innings_striker_id")
+  refs_innings_non_striker_id Innings[] @relation("innings_non_striker_id")
+  refs_innings_bowler_id Innings[] @relation("innings_bowler_id")
+  refs_overs_bowler_id Over[] @relation("overs_bowler_id")
+  refs_balls_batter_id Ball[] @relation("balls_batter_id")
+  refs_balls_bowler_id Ball[] @relation("balls_bowler_id")
+  refs_balls_dismissed_player_id Ball[] @relation("balls_dismissed_player_id")
+  refs_player_innings_stats_player_id PlayerInningsStat[] @relation("player_innings_stats_player_id")
+  @@map("players")
+}
+
+model Match {
+  id String @id
+  team_a_id String @db.Uuid
+  team_b_id String @db.Uuid
+  status MatchStatus @default(SCHEDULED)
+  overs_limit Int @default(5) @db.SmallInt
+  current_innings_id String? @db.Uuid
+  prediction_over_id String? @db.Uuid
+  last_seq BigInt @default(0)
+  last_innings_ordinal Int @default(0)
+  next_ball_at DateTime? @db.Timestamptz(6)
+  version BigInt @default(0)
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+  rel_team_a_id Team @relation("matches_team_a_id", fields: [team_a_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_matches_team_a_id")
+  rel_team_b_id Team @relation("matches_team_b_id", fields: [team_b_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_matches_team_b_id")
+  rel_current_innings_id Innings? @relation("matches_current_innings_id", fields: [current_innings_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_matches_current_innings_id")
+  rel_prediction_over_id Over? @relation("matches_prediction_over_id", fields: [prediction_over_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_matches_prediction_over_id")
+  refs_match_cycles_match_id MatchCycle[] @relation("match_cycles_match_id")
+  refs_innings_match_id Innings[] @relation("innings_match_id")
+  refs_balls_match_id Ball[] @relation("balls_match_id")
+  refs_chat_messages_match_id ChatMessage[] @relation("chat_messages_match_id")
+  refs_outbox_events_match_id OutboxEvent[] @relation("outbox_events_match_id")
+  refs_user_notifications_match_id UserNotification[] @relation("user_notifications_match_id")
+  refs_ai_usage_logs_match_id AIUsageLog[] @relation("ai_usage_logs_match_id")
+  @@map("matches")
+}
+
+model MatchCycle {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  match_id String
+  cycle_no Int
+  overs_limit Int @db.SmallInt
+  status MatchStatus @default(SCHEDULED)
+  started_at DateTime? @db.Timestamptz(6)
+  ended_at DateTime? @db.Timestamptz(6)
+  winner_team_id String? @db.Uuid
+  result_type ResultType?
+  result_text String?
+  rotation_mode String @default("LEGACY")
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  @@unique([match_id, cycle_no], map: "uq_match_cycles_match_id_cycle_no")
+  @@index([match_id, status, ended_at(sort: Desc), cycle_no(sort: Desc)], map: "ix_match_cycles_history")
+  @@unique([id, match_id], map: "uq_match_cycles_id_match_id")
+  rel_match_id Match @relation("match_cycles_match_id", fields: [match_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_match_cycles_match_id")
+  rel_winner_team_id Team? @relation("match_cycles_winner_team_id", fields: [winner_team_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_match_cycles_winner_team_id")
+  refs_match_reactions MatchReaction[]
+  refs_match_poll_votes MatchPollVote[]
+  match_summary_style MatchSummaryStyle?
+  refs_innings_cycle_id Innings[] @relation("innings_cycle_id")
+  @@map("match_cycles")
+}
+
+model Innings {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  match_id String
+  cycle_id String @db.Uuid
+  innings_no Int @db.SmallInt
+  ordinal Int
+  batting_team_id String @db.Uuid
+  bowling_team_id String @db.Uuid
+  status MatchStatus @default(SCHEDULED)
+  runs Int @default(0)
+  wickets Int @default(0) @db.SmallInt
+  legal_balls Int @default(0)
+  target Int?
+  striker_id String? @db.Uuid
+  non_striker_id String? @db.Uuid
+  bowler_id String? @db.Uuid
+  next_batter_index Int @default(0) @db.SmallInt
+  started_at DateTime? @db.Timestamptz(6)
+  ended_at DateTime? @db.Timestamptz(6)
+  @@unique([cycle_id, innings_no], map: "uq_innings_cycle_id_innings_no")
+  @@unique([match_id, ordinal], map: "uq_innings_match_id_ordinal")
+  @@unique([id, match_id], map: "uq_innings_id_match_id")
+  @@index([batting_team_id, cycle_id], map: "ix_innings_batting_team_cycle")
+  rel_match_id Match @relation("innings_match_id", fields: [match_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_innings_match_id")
+  rel_cycle_id MatchCycle @relation("innings_cycle_id", fields: [cycle_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_innings_cycle_id")
+  rel_batting_team_id Team @relation("innings_batting_team_id", fields: [batting_team_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_innings_batting_team_id")
+  rel_bowling_team_id Team @relation("innings_bowling_team_id", fields: [bowling_team_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_innings_bowling_team_id")
+  rel_striker_id Player? @relation("innings_striker_id", fields: [striker_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_innings_striker_id")
+  rel_non_striker_id Player? @relation("innings_non_striker_id", fields: [non_striker_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_innings_non_striker_id")
+  rel_bowler_id Player? @relation("innings_bowler_id", fields: [bowler_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_innings_bowler_id")
+  refs_matches_current_innings_id Match[] @relation("matches_current_innings_id")
+  refs_overs_innings_id Over[] @relation("overs_innings_id")
+  refs_balls_innings_id Ball[] @relation("balls_innings_id")
+  refs_player_innings_stats_innings_id PlayerInningsStat[] @relation("player_innings_stats_innings_id")
+  refs_innings_summaries_innings_id InningsSummary? @relation("innings_summaries_innings_id")
+  @@map("innings")
+}
+
+model Over {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  innings_id String @db.Uuid
+  match_id String
+  over_no Int @db.SmallInt
+  status OverStatus @default(OPEN)
+  bowler_id String? @db.Uuid
+  runs Int @default(0)
+  legal_balls Int @default(0) @db.SmallInt
+  started_at DateTime? @db.Timestamptz(6)
+  completed_at DateTime? @db.Timestamptz(6)
+  actual_bucket RunBucket?
+  @@unique([innings_id, over_no], map: "uq_overs_innings_id_over_no")
+  @@unique([id, innings_id], map: "uq_overs_id_innings_id")
+  @@unique([id, match_id], map: "uq_overs_id_match_id")
+  @@unique([id, bowler_id], map: "uq_overs_id_bowler_id")
+  rel_innings_id Innings @relation("overs_innings_id", fields: [innings_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_overs_innings_id")
+  rel_bowler_id Player? @relation("overs_bowler_id", fields: [bowler_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_overs_bowler_id")
+  refs_matches_prediction_over_id Match[] @relation("matches_prediction_over_id")
+  refs_balls_over_id Ball[] @relation("balls_over_id")
+  refs_predictions_over_id Prediction[] @relation("predictions_over_id")
+  @@map("overs")
+}
+
+model Ball {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  match_id String
+  innings_id String @db.Uuid
+  over_id String @db.Uuid
+  seq BigInt
+  legal Boolean
+  ball_in_over Int @db.SmallInt
+  bat_runs Int @default(0) @db.SmallInt
+  extra_runs Int @default(0) @db.SmallInt
+  extra_type ExtraType?
+  wicket_type WicketType?
+  batter_id String @db.Uuid
+  // Foreign key and distinct-batter check are maintained in the SQL migration.
+  non_striker_id String? @db.Uuid
+  bowler_id String @db.Uuid
+  dismissed_player_id String? @db.Uuid
+  score_after Json
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  @@unique([match_id, seq], map: "uq_balls_match_id_seq")
+  @@index([innings_id, seq], map: "ix_balls_innings_id_seq")
+  @@index([over_id, seq], map: "ix_balls_over_id_seq")
+  @@index([innings_id, batter_id], map: "ix_balls_innings_id_batter_id")
+  rel_match_id Match @relation("balls_match_id", fields: [match_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_balls_match_id")
+  rel_innings_id Innings @relation("balls_innings_id", fields: [innings_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_balls_innings_id")
+  rel_over_id Over @relation("balls_over_id", fields: [over_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_balls_over_id")
+  rel_batter_id Player @relation("balls_batter_id", fields: [batter_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_balls_batter_id")
+  rel_bowler_id Player @relation("balls_bowler_id", fields: [bowler_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_balls_bowler_id")
+  rel_dismissed_player_id Player? @relation("balls_dismissed_player_id", fields: [dismissed_player_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_balls_dismissed_player_id")
+  refs_player_innings_stats_dismissal_ball_id PlayerInningsStat[] @relation("player_innings_stats_dismissal_ball_id")
+  refs_commentary_ball_id Commentary? @relation("commentary_ball_id")
+  refs_ai_usage_logs_ball_id AIUsageLog[] @relation("ai_usage_logs_ball_id")
+  @@map("balls")
+}
+
+model PlayerInningsStat {
+  innings_id String @db.Uuid
+  player_id String @db.Uuid
+  runs Int @default(0)
+  balls_faced Int @default(0)
+  fours Int @default(0)
+  sixes Int @default(0)
+  legal_balls_bowled Int @default(0)
+  runs_conceded Int @default(0)
+  wickets Int @default(0)
+  maidens Int @default(0)
+  dismissal_ball_id String? @db.Uuid
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+  @@id([innings_id, player_id])
+  @@index([player_id, innings_id], map: "ix_player_innings_stats_player_innings")
+  rel_innings_id Innings @relation("player_innings_stats_innings_id", fields: [innings_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_player_innings_stats_innings_id")
+  rel_player_id Player @relation("player_innings_stats_player_id", fields: [player_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_player_innings_stats_player_id")
+  rel_dismissal_ball_id Ball? @relation("player_innings_stats_dismissal_ball_id", fields: [dismissal_ball_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_player_innings_stats_dismissal_ball_id")
+  @@map("player_innings_stats")
+}
+
+model Prediction {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id String @db.Uuid
+  over_id String @db.Uuid
+  bucket RunBucket
+  status PredictionStatus @default(PENDING)
+  points Int? @db.SmallInt
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  settled_at DateTime? @db.Timestamptz(6)
+  @@unique([user_id, over_id], map: "uq_predictions_user_id_over_id")
+  @@index([over_id, status], map: "ix_predictions_over_id_status")
+  @@index([user_id, created_at], map: "ix_predictions_user_id_created_at")
+  rel_user_id User @relation("predictions_user_id", fields: [user_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_predictions_user_id")
+  rel_over_id Over @relation("predictions_over_id", fields: [over_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_predictions_over_id")
+  @@map("predictions")
+}
+
+model ChatMessage {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  match_id String
+  cycle_id String? @db.Uuid
+  user_id String @db.Uuid
+  text String
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  @@index([match_id, created_at, id], map: "ix_chat_messages_match_id_created_at_id")
+  @@index([cycle_id, created_at(sort: Desc), id(sort: Desc)], map: "ix_chat_cycle_created")
+  rel_match_id Match @relation("chat_messages_match_id", fields: [match_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_chat_messages_match_id")
+  rel_user_id User @relation("chat_messages_user_id", fields: [user_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_chat_messages_user_id")
+  @@map("chat_messages")
+}
+
+model Commentary {
+  ball_id String @id @db.Uuid
+  text String?
+  source AISource?
+  status AIStatus @default(PENDING)
+  ai_job_status JobStatus @default(PENDING)
+  attempts Int @default(0)
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+  rel_ball_id Ball @relation("commentary_ball_id", fields: [ball_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_commentary_ball_id")
+  @@map("commentary")
+}
+
+model InningsSummary {
+  innings_id String @id @db.Uuid
+  status AIStatus @default(PENDING)
+  highlights Json?
+  source AISource?
+  generated_at DateTime? @db.Timestamptz(6)
+  rel_innings_id Innings @relation("innings_summaries_innings_id", fields: [innings_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_innings_summaries_innings_id")
+  @@map("innings_summaries")
+}
+
+model LoginAttempt {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id String? @db.Uuid
+  email_normalized String
+  success Boolean
+  ip_address String?
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  rel_user_id User? @relation("login_attempts_user_id", fields: [user_id], references: [id], onDelete: SetNull, onUpdate: Restrict, map: "fk_login_attempts_user_id")
+  @@index([email_normalized, created_at(sort: Desc)], map: "ix_login_attempts_email_created")
+  @@map("login_attempts")
+}
+
+model PasswordResetToken {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id String @db.Uuid
+  token_hash String @unique(map: "uq_password_reset_tokens_token_hash")
+  expires_at DateTime @db.Timestamptz(6)
+  used_at DateTime? @db.Timestamptz(6)
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  rel_user_id User @relation("password_reset_tokens_user_id", fields: [user_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_password_reset_tokens_user_id")
+  @@index([user_id, created_at(sort: Desc)], map: "ix_password_reset_tokens_user_created")
+  @@map("password_reset_tokens")
+}
+
+model UserSessionRevocation {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id String @db.Uuid
+  jti String @unique(map: "uq_user_session_revocations_jti")
+  expires_at DateTime @db.Timestamptz(6)
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  rel_user_id User @relation("user_session_revocations_user_id", fields: [user_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_user_session_revocations_user_id")
+  @@index([user_id, expires_at], map: "ix_user_session_revocations_user_expiry")
+  @@map("user_session_revocations")
+}
+
+model UserReport {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  reporter_id String @db.Uuid
+  target_user_id String @db.Uuid
+  chat_message_id String? @db.Uuid
+  reason String
+  details String?
+  status String @default("OPEN")
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+  rel_reporter_id User @relation("user_reports_reporter_id", fields: [reporter_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_user_reports_reporter_id")
+  rel_target_user_id User @relation("user_reports_target_user_id", fields: [target_user_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_user_reports_target_user_id")
+  @@index([status, created_at(sort: Desc)], map: "ix_user_reports_status_created")
+  @@index([target_user_id, created_at(sort: Desc)], map: "ix_user_reports_target_created")
+  @@map("user_reports")
+}
+
+model OutboxEvent {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  match_id String
+  event_type String
+  ball_seq BigInt?
+  payload Json
+  idempotency_key String @unique(map: "uq_outbox_events_idempotency_key")
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  available_at DateTime @default(now()) @db.Timestamptz(6)
+  attempts Int @default(0)
+  claimed_until DateTime? @db.Timestamptz(6)
+  claim_token String? @db.Uuid
+  dispatched_at DateTime? @db.Timestamptz(6)
+  last_error_code String?
+  @@index([match_id, created_at], map: "ix_outbox_events_match_id_created_at")
+  rel_match_id Match @relation("outbox_events_match_id", fields: [match_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_outbox_events_match_id")
+  @@map("outbox_events")
+}
+
+model UserPreference {
+  user_id String @id @db.Uuid
+  wicket_notifications Boolean @default(false)
+  prediction_push_enabled Boolean @default(false)
+  prediction_push_enabled_at DateTime? @db.Timestamptz(6)
+  result_push_enabled Boolean @default(false)
+  result_push_enabled_at DateTime? @db.Timestamptz(6)
+  prediction_notifications Boolean @default(true)
+  match_notifications Boolean @default(true)
+  reduce_motion Boolean @default(false)
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+  rel_user_id User @relation("user_preferences_user_id", fields: [user_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_user_preferences_user_id")
+  @@map("user_preferences")
+}
+
+model UserNotification {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id String @db.Uuid
+  match_id String?
+  type NotificationType
+  title String
+  body String
+  event_key String
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  read_at DateTime? @db.Timestamptz(6)
+  @@unique([user_id, event_key], map: "uq_user_notifications_user_id_event_key")
+  @@index([user_id, created_at, id], map: "ix_user_notifications_user_id_created_at_id")
+  rel_user_id User @relation("user_notifications_user_id", fields: [user_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_user_notifications_user_id")
+  rel_match_id Match? @relation("user_notifications_match_id", fields: [match_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_user_notifications_match_id")
+  @@map("user_notifications")
+}
+
+model PushSubscription {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id String @db.Uuid
+  last_prediction_push_at DateTime? @db.Timestamptz(6)
+  endpoint String @unique(map: "uq_push_subscriptions_endpoint")
+  p256dh String
+  auth_secret String
+  expiration_at DateTime? @db.Timestamptz(6)
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+  @@index([user_id], map: "ix_push_subscriptions_user_id")
+  rel_user_id User @relation("push_subscriptions_user_id", fields: [user_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_push_subscriptions_user_id")
+  @@map("push_subscriptions")
+}
+
+model AIUsageLog {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  match_id String?
+  ball_id String? @db.Uuid
+  user_id String? @db.Uuid
+  operation AIOperation
+  model_name String
+  success Boolean
+  latency_ms Int
+  input_tokens Int?
+  output_tokens Int?
+  error_code String?
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  @@index([operation, created_at], map: "ix_ai_usage_logs_operation_created_at")
+  @@index([match_id, created_at], map: "ix_ai_usage_logs_match_id_created_at")
+  rel_match_id Match? @relation("ai_usage_logs_match_id", fields: [match_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_ai_usage_logs_match_id")
+  rel_ball_id Ball? @relation("ai_usage_logs_ball_id", fields: [ball_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_ai_usage_logs_ball_id")
+  rel_user_id User? @relation("ai_usage_logs_user_id", fields: [user_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_ai_usage_logs_user_id")
+  @@map("ai_usage_logs")
+}
+
+// Snapshot FKs, immutable triggers and partial unique indexes are canonical in SQL.
+model MatchCycleTeam {
+  cycle_id String @db.Uuid
+  team_id String @db.Uuid
+  side Int @db.SmallInt
+  bats_first Boolean
+  team_name_snapshot String
+  short_name_snapshot String
+  logo_url_snapshot String?
+  @@id([cycle_id, team_id])
+  @@unique([cycle_id, side])
+  @@unique([cycle_id, bats_first])
+  @@map("match_cycle_teams")
+}
+model MatchFixtureDetail {
+  cycle_id String @id @db.Uuid
+  venue String
+  pitch String
+  toss_winner_id String @db.Uuid
+  toss_decision String
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  @@map("match_fixture_details")
+}
+model MatchLineup {
+  cycle_id String @db.Uuid
+  team_id String @db.Uuid
+  player_id String @db.Uuid
+  batting_order Int @db.SmallInt
+  bowling_order Int? @db.SmallInt
+  is_captain Boolean @default(false)
+  is_vice_captain Boolean @default(false)
+  player_name_snapshot String
+  player_role_snapshot String
+  batting_style_snapshot String?
+  bowling_style_snapshot String?
+  jersey_number_snapshot Int? @db.SmallInt
+  batting_skill_snapshot Int @db.SmallInt
+  bowling_skill_snapshot Int @db.SmallInt
+  fielding_skill_snapshot Int @db.SmallInt
+  aggression_snapshot Int @db.SmallInt
+  consistency_snapshot Int @db.SmallInt
+  @@id([cycle_id, team_id, batting_order])
+  @@unique([cycle_id, player_id])
+  @@index([player_id, cycle_id], map: "ix_match_lineups_player_cycle")
+  @@map("match_lineups")
+}
+
+// Constraints and append-only triggers for these tables are maintained in SQL migrations.
+model CycleFinalization {
+  cycle_id String @id @db.Uuid
+  match_id String
+  final_ball_seq BigInt
+  finalized_at DateTime @db.Timestamptz(6)
+  @@map("cycle_finalizations")
+}
+model CycleLeaderboardSnapshot {
+  cycle_id String @db.Uuid
+  user_id String @db.Uuid
+  display_name String
+  rank BigInt
+  total_points BigInt
+  scored_predictions BigInt
+  correct_predictions BigInt
+  @@id([cycle_id,user_id])
+  @@unique([cycle_id,rank])
+  @@map("cycle_leaderboard_snapshots")
+}
+model MatchLifecycleEvent {
+  match_id String
+  ball_seq BigInt
+  event_order Int @db.SmallInt
+  event_type String
+  cycle_id String @db.Uuid
+  payload Json
+  @@id([match_id,ball_seq,event_order])
+  @@map("match_lifecycle_events")
+}
+
+// Foreign key and image-size constraints are maintained in the SQL migration.
+model FanAvatar {
+  user_id String @id @db.Uuid
+  version String @db.Uuid
+  data Bytes
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+  @@map("fan_avatars")
+}
+
+// Foreign keys, action checks and append-only audit trigger are SQL-migration managed.
+model AdminAuditEvent {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  admin_id String @db.Uuid
+  target_user_id String @db.Uuid
+  action String
+  target_version String @db.Uuid
+  reason String
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  @@index([created_at(sort: Desc), id(sort: Desc)], map: "ix_admin_audit_created")
+  @@map("admin_audit_events")
+}
+
+// Foreign keys are maintained in the additive favorites SQL migration.
+model FanFavoriteTeam {
+  user_id String @db.Uuid
+  team_id String @db.Uuid
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  @@id([user_id, team_id])
+  @@map("fan_favorite_teams")
+}
+model FanFavoritePlayer {
+  user_id String @db.Uuid
+  player_id String @db.Uuid
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  @@id([user_id, player_id])
+  @@map("fan_favorite_players")
+}
+
+model MatchReaction {
+  cycle_id String @db.Uuid
+  user_id String @db.Uuid
+  reaction String
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+  cycle MatchCycle @relation(fields: [cycle_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  user User @relation(fields: [user_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  @@id([cycle_id, user_id])
+  @@index([user_id, cycle_id], map: "ix_match_reactions_user_cycle")
+  @@map("match_reactions")
+}
+
+model MatchPollVote {
+  cycle_id String @db.Uuid
+  user_id String @db.Uuid
+  choice String
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+  cycle MatchCycle @relation(fields: [cycle_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  user User @relation(fields: [user_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  @@id([cycle_id,user_id])
+  @@index([user_id,cycle_id], map: "ix_match_poll_votes_user_cycle")
+  @@map("match_poll_votes")
+}
+
+model MatchSummaryStyle {
+  cycle_id String @id @db.Uuid
+  style String
+  generated_at DateTime @default(now()) @db.Timestamptz(6)
+  cycle MatchCycle @relation(fields: [cycle_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  @@map("match_summary_styles")
+}
+model MatchSummaryDailyQuota {
+  utc_day DateTime @id @db.Date
+  attempts Int
+  @@map("match_summary_daily_quota")
+}
+
+// Ball/player references and visual-domain constraints are maintained in SQL.
+model SimulatedBallVisual {
+  ball_id String @id @db.Uuid
+  version Int @default(1) @db.SmallInt
+  shot_x Float?
+  shot_y Float?
+  fielders Json
+  @@map("simulated_ball_visuals")
+}
+
+// Ownership foreign keys and constraints are maintained by SQL migrations.
+model CustomMatchPoll {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ cycle_id String @unique @db.Uuid
+ question String
+ options Json
+ updated_by String @db.Uuid
+ locked_at DateTime? @db.Timestamptz(6)
+ created_at DateTime @default(now()) @db.Timestamptz(6)
+ updated_at DateTime @default(now()) @db.Timestamptz(6)
+ @@map("custom_match_polls")
+}
+model CustomMatchPollVote {
+ poll_id String @db.Uuid
+ user_id String @db.Uuid
+ choice Int @db.SmallInt
+ created_at DateTime @default(now()) @db.Timestamptz(6)
+ updated_at DateTime @default(now()) @db.Timestamptz(6)
+ @@id([poll_id,user_id])
+ @@index([user_id], map: "ix_custom_poll_votes_user")
+ @@map("custom_match_poll_votes")
+}
+
+// Constraints and append-only audit trigger are maintained in SQL.
+model ServicePolicy {
+ service_key String @id
+ desired_enabled Boolean?
+ version Int @default(0)
+ updated_at DateTime @default(now()) @db.Timestamptz(6)
+ updated_by String? @db.Uuid
+ @@map("service_policies")
+}
+model ServicePolicyAudit {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ actor_id String @db.Uuid
+ service_key String
+ action String
+ outcome String
+ requested_enabled Boolean?
+ previous_enabled Boolean?
+ expected_version Int?
+ resulting_version Int?
+ reason String?
+ created_at DateTime @default(now()) @db.Timestamptz(6)
+ @@index([created_at(sort: Desc),id(sort: Desc)], map: "ix_service_policy_audit_time")
+ @@map("service_policy_audit")
+}
+
+// Draft worker-control ledger. No network endpoint or supervisor is enabled by this schema.
+model WorkerControlRequest {
+ id String @id @db.Uuid
+ actor_id String @db.Uuid
+ worker String
+ action String
+ reason String
+ status String @default("PENDING")
+ claim_token String? @db.Uuid
+ created_at DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+ expires_at DateTime @db.Timestamptz(6)
+ audit WorkerControlAudit[]
+ @@map("worker_control_requests")
+}
+model WorkerControlAudit {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ request_id String @db.Uuid
+ event String
+ created_at DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+ request WorkerControlRequest @relation(fields:[request_id], references:[id], onDelete: NoAction, onUpdate: NoAction)
+ @@unique([request_id,event])
+ @@index([created_at(sort: Desc),id(sort: Desc)], map:"ix_worker_control_audit_time")
+ @@map("worker_control_audit")
+}
+
+model WorkerSupervisorOwnership {
+ singleton Boolean @id @default(true)
+ dirty Boolean @default(false)
+ owner_id String? @db.Uuid
+ updated_at DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+ @@map("worker_supervisor_ownership")
+}
+
+model WorkerSupervisorRecoveryAudit {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ actor_id String @db.Uuid
+ prior_owner_id String @db.Uuid
+ reason String
+ unresolved_count Int
+ created_at DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+ @@index([created_at(sort: Desc),id(sort: Desc)], map:"ix_worker_supervisor_recovery_time")
+ @@map("worker_supervisor_recovery_audit")
+}
+
+model WinProbabilityCalibration {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  a Float
+  b Float
+  sample_size Int
+  buckets Json?
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  @@index([created_at(sort: Desc)], map: "ix_win_probability_calibrations_created")
+  @@map("win_probability_calibrations")
+}
+
+model FixtureModeSetting {
+  id Int @id
+  fictional_enabled Boolean
+  updated_by String? @db.Uuid
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+  rel_updated_by User? @relation("fixture_mode_settings_updated_by", fields: [updated_by], references: [id], onDelete: SetNull, onUpdate: Restrict, map: "fk_fixture_mode_settings_updated_by")
+  @@map("fixture_mode_settings")
+}

@@ -1,0 +1,13 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createHeartbeatReporter,readWorkerHeartbeat} from '../src/admin/heartbeat.js';
+
+test('heartbeat is bounded, non-blocking, reports sanitized errors and staleness',async()=>{
+ let time=1000000,value=null,writes=0;const client={isReady:true,set:(_key,v,{EX})=>{assert.equal(EX,60);writes++;value=v;return Promise.resolve('OK')},get:async()=>value};const reporter=createHeartbeatReporter('outbox',{client,now:()=>time});reporter.success();await new Promise(setImmediate);assert.equal(writes,1);assert.equal((await readWorkerHeartbeat(client,'outbox',{now:time})).state,'observed');time+=3000;reporter.failure();await new Promise(setImmediate);let observed=await readWorkerHeartbeat(client,'outbox',{now:time});assert.equal(observed.state,'degraded');assert.equal(observed.lastError.code,'OUTBOX_BATCH_FAILED');assert.equal((await readWorkerHeartbeat(client,'outbox',{now:time+16000})).state,'stale');assert.equal(await readWorkerHeartbeat(client,'outbox',{now:time+61000}),null);time+=3000;reporter.success();await new Promise(setImmediate);observed=await readWorkerHeartbeat(client,'outbox',{now:time});assert.equal(observed.state,'observed');assert.equal(observed.lastError.code,'OUTBOX_BATCH_FAILED');reporter.close();time+=3000;reporter.success();assert.equal(writes,3);
+});
+test('offline, invalid and malicious heartbeat data never imply health',async()=>{
+ const client={isReady:false,set(){throw Error('offline')},get:async()=>'{bad'};const reporter=createHeartbeatReporter('push',{client});assert.doesNotThrow(()=>reporter.failure());assert.equal(await readWorkerHeartbeat(client,'push'),null);client.isReady=true;assert.equal(await readWorkerHeartbeat(client,'push'),null);client.get=async()=>JSON.stringify({service:'push',updatedAt:new Date().toISOString(),result:'ok',lastError:{code:'secret',at:new Date().toISOString()}});const h=await readWorkerHeartbeat(client,'push');assert.equal(h.state,'observed');assert.equal(h.lastError,null);reporter.close();
+});
+test('simulator heartbeat accepts only bounded mode and matching version metadata',async()=>{
+ const client={isReady:true,get:async()=>JSON.stringify({service:'simulator',updatedAt:new Date().toISOString(),result:'ok',simulator:{state:'paused',policyVersion:12,mode:'development'}})};let h=await readWorkerHeartbeat(client,'simulator');assert.deepEqual(h.simulator,{state:'paused',policyVersion:12,mode:'development'});client.get=async()=>JSON.stringify({service:'simulator',updatedAt:new Date().toISOString(),result:'ok',simulator:{state:'paused',policyVersion:-1,mode:'development'}});h=await readWorkerHeartbeat(client,'simulator');assert.equal(h.simulator,null);
+});

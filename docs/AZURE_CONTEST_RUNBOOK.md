@@ -1,0 +1,73 @@
+# Azure for Students — contest deployment and acceptance runbook
+
+## Status and scope
+
+**PREPARED, NOT DEPLOYED OR HOST-VERIFIED.** Target: a user-authorized Azure for Students Ubuntu 24.04 VM, candidate `Standard_B2as_v2`, Docker Compose, PostgreSQL, Redis, host Nginx and HTTPS. The VM, DNS, TLS, costs, resource availability, provider, production database, Docker runtime and hosted workflow have not been checked. Nothing in this repository provisions Azure resources. Do not create resources, incur charges, access production, run load, send billable AI requests or inject faults without explicit authorization for that specific action. Estimate VM, disk, outbound bandwidth, backups, DNS and AI costs and student credit eligibility independently; no size or credit sufficiency is asserted.
+
+The original full contest statement is pending. `BACKEND_DECISIONS.md` records an incomplete, conversation-derived contract/requirement summary. The 3-second cadence and 50-client/1-second latency thresholds below are **reported acceptance targets, not independently verified requirements**. Resolve missing statement, official evaluator and potential summary-related conflicts before claiming compliance. The user requested avatars, Hindi, progression, richer histories, configurable polls and named partnerships; implementation and verification status is tracked in REMAINING_WORK.md. Visuals default off and push is not run by default.
+
+## 1. Operator review before provisioning
+
+- Confirm explicit authorization, budget, quota, region and VM sizing; plan an Azure resource group, single VM, appropriate disk/IOPS, updates and recovery. A burstable VM can run out of CPU credits under sustained load; measure rather than assume the candidate is adequate.
+- Establish a DNS FQDN pointing to the intended address; arrange a trusted certificate and automatic renewal. Verify that the host and certificate authorities can reach TCP 80/443. Expose SSH only to a narrowly authorized IP or use a reviewed secure access mechanism. Do not publish PostgreSQL, Redis, API or Docker daemon. Review Azure NSG and host rules together; Docker-managed iptables can bypass simplistic UFW assumptions. IPv6 must either be configured and filtered correctly or disabled in the host Nginx templates before use.
+- Prepare encrypted off-host backups, identity/key recovery, RPO/RTO, monitoring and a test restore environment. A single VM with local volumes is not high availability, and logical dumps alone are not PITR. Hosted deployment is blocked until backup and restore approach is approved.
+- Install/review current supported Docker Engine and Compose plugin, Nginx, certbot, `age`, PostgreSQL client tools and Node 20+ for test runners, and enable Docker/Nginx at boot. This repository does not install software. Review package provenance and security updates. Run `scripts/azure-host-preflight.sh`; it checks basic presence only, never readiness or cost.
+- Keep `/secure/krikbuzz.env` owned by a restricted operator with mode 0600, outside the repository and backups intended for public evidence. Use `infra/deploy.env.example` as a starting point. Use a secret manager or protected file/host environment; never paste keys, JWTs, passwords, tokens, push endpoints or connection URLs in chat, terminal history, GitHub logs or screenshots. Docker administrators and container inspection can read environment values: restrict host/Docker access. Configure exactly the public `APP_ORIGIN` and `WS_ALLOWED_ORIGINS` and a unique long JWT secret; percent-encode DB URI credentials as necessary. Avatar uploads default to `AVATAR_STORAGE=database` by user request: photos are public and unmoderated; deleting a photo does not erase retained backups. Plan capacity and backup retention. Leave `VISUAL_SIMULATION_ENABLED=false`, `FICTIONAL_FIXTURES_ENABLED=false`, and summary AI disabled unless separately approved.
+- Compose currently uses the Postgres bootstrap identity as the application/migration identity; it is a superuser in the supplied official image. **Least-privilege role separation is not implemented** and requires design, testing and operator approval before a production release. Never expose the shared Docker network to untrusted containers.
+
+## 2. TLS and proxy topology
+
+Only Compose `web` is bound, to `127.0.0.1:8080`; host Nginx terminates TLS. `infra/nginx-host-http-acme.conf.example` and `infra/nginx-host-https.conf.example` are templates; replace every `REPLACE_WITH_FQDN`, choose the appropriate certificate paths, review IPv6 and site conflicts, and test with `sudo nginx -t` before reload. Bootstrap an HTTP-only ACME webroot site and obtain a certificate using the organization's approved ACME account and certbot; then switch to the HTTPS template. Test renewal and reload without disrupting service. Never enable the HTTPS template before the referenced certificate files exist. Limit host Nginx ports with NSG/firewall.
+
+The host Nginx **overwrites** `X-Forwarded-For` with its actual remote IP; inner Nginx forwards that sanitized value to the API; API trusts one proxy. This relies on the web port remaining loopback-only and the host and Compose network being trusted. Direct loopback or malicious containers could forge forwarded headers; never publish/bypass host Nginx or attach untrusted containers. Validate end-to-end with two controlled clients and spoofed incoming headers on staging, including shared-IP/rate-limit behavior. Static file inspection is not a proxy security test. A CDN/load balancer changes the trust boundary and requires a separate review. No Nginx configuration was run here.
+
+## 3. Migration, seed and start — isolated staging only
+
+First review `compose.deploy.yml`, SQL migrations, schema, capacity, maintenance locks and the no-ball backfill instructions in `DEPLOYMENT.md`. Obtain and test a restore from backup. Before any upgrade, stop all old and new writers where the migration requires it; do not mix old/new simulator versions during projection backfills. The current Compose `migrate` service runs real migrations and `seed` writes fixed demo IDs. The idempotent seed uses `ON CONFLICT (id) DO NOTHING`; unrelated uniqueness conflicts or incompatible existing seed IDs may fail or leave incorrect fixture semantics. Inspect a representative staging copy before running; never use reset or `db push` on an existing database.
+
+On the **authorized isolated staging host only**, with approvals and a pre-existing reviewed protected environment file, the guarded script below builds/starts the stack and applies pending migrations. It can mutate the selected database; its flags do not technically prove isolation. It does not start AI automatically.
+
+```sh
+export DEPLOY_ENV_FILE=/secure/krikbuzz.env
+export STAGING_ORIGIN=https://YOUR_STAGING_FQDN
+CONFIRM_ISOLATED_STAGING_DEPLOY=yes CONFIRM_BACKUP_AND_MIGRATION_PLAN=yes scripts/deploy-isolated-staging.sh
+python3 scripts/staging-smoke.py "$STAGING_ORIGIN"
+```
+
+Do not publish a Compose `config` dump: it can expose secrets. Check `docker compose ... ps` without sharing secrets. Confirm the image build, migrations, seed, API, simulator and outbox logs/status; ensure no real account data or secrets are logged. Validate `/api/health` (process liveness) and `/api/ready` (DB and Redis only). Neither checks simulator cadence, outbox delivery, AI, push, TLS renewal or backup health. Docker restart policies restart terminated processes/containers; **an unhealthy but running container is not automatically restarted by Compose**. Configure independent external alerting for readiness and end-to-end delivery; plan supervised recovery. Verify boot/restart behavior with an explicitly authorized isolated staging fault test, never against production.
+
+When provider configuration, model, privacy, quota and budget have been reviewed, start the existing AI worker explicitly:
+
+```sh
+docker compose --env-file "$DEPLOY_ENV_FILE" -f compose.deploy.yml --profile ai up -d ai
+```
+
+The default Compose environment supplies an example model identifier; this is not evidence it is available or within quota. No AI worker/provider means no real per-ball AI coverage and chat/Ask may fail closed. Optional full-match summary assistance remains disabled; never silently substitute factual fallback for required AI-generated output.
+
+## 4. Backup and isolated restore rehearsal
+
+`scripts/compose-backup-encrypted.sh` is prepared for a protected host `age` recipient and the existing private PostgreSQL container; `scripts/backup-encrypted.sh` is for libpq-accessible environments. Both require `CONFIRM_AUTHORIZED_BACKUP=yes`, encrypt the dump before publishing the file, and do not implement WAL/PITR, off-host upload or retention. Store public recipient, backup path and keys under operator control; don't send secrets to chat. Verify exit code, encrypted file and independent off-host copy. Never delete prior valid backup on a failed job. Scripts have **not** been exercised with Docker/age here.
+
+`scripts/restore-disposable.sh` only targets a database whose name starts `krikbuzz_restore_` and checks that it is empty; neither check proves the server is isolated. Provision a separate private test PostgreSQL instance/database and protected `AGE_IDENTITY_FILE`, `ENCRYPTED_BACKUP`, libpq environment and `PGPASSFILE`; stop all writers and disable external AI/push. Decryption uses protected temporary disk; deletion of the temporary file is not guaranteed secure erasure on all filesystems. With `CONFIRM_ISOLATED_RESTORE=yes`, execute the script, validate migration status, constraints, representative counts, ordered ball sequence and replay, then destroy the test copy under policy. Never restore over a live database or start a simulator from a stale backup without a recovery/reconciliation decision. A partial restore must be discarded and retried on a fresh test database.
+
+Local evidence only: fresh and representative late-upgrade migration checks plus repeat demo seed with a preserved sentinel passed on temporary localhost DBs; a separate **unencrypted** localhost logical dump/restore compared counts, complete demo sequence and schema smoke. Encryption, off-host copy, PITR and hosted restore remain BLOCKED.
+
+## 5. Hosted acceptance gates — explicitly authorized staging only
+
+1. **Read-only HTTPS:** run `python3 scripts/staging-smoke.py "$STAGING_ORIGIN"`. Review certificate chain, DNS, redirect, readiness and WebSocket upgrade independently; smoke alone does not test AI, PWA or push.
+2. **50-client load / replay / cadence:** from an authorized runner with synchronized clock, dependencies installed and adequate network capacity, run:
+
+   ```sh
+   CONFIRM_AUTHORIZED_LOAD=yes BASE_URL="$STAGING_ORIGIN" CLIENTS=50 DURATION_SECONDS=600 RECONNECT_CLIENTS=5 RECONNECT_AFTER_SECONDS=30 DISCONNECT_BALLS=10 MIN_BALLS=100 node scripts/ws-load-test.mjs
+   ```
+
+   This deliberately opens 50 sockets and exercises ordered reconnect of five after at least 10 balls; agree duration/rate with the operator first. It fails on gaps, duplicates, missing samples, measured cadence >3s or observed transaction-timestamp-to-client latency >1s, including negative clock-skew samples. `storedAt` is a PostgreSQL transaction timestamp before commit, not an exact commit timestamp; synchronized clocks, full sample and official evaluator remain necessary. 600 seconds is a proposed sample, not a proof of ongoing availability. Never run the load test against an unapproved host.
+3. **Prediction isolation:** using two distinct *disposable* staging fans with protected tokens in the environment, run `CONFIRM_DISPOSABLE_STAGING_PREDICTIONS=yes STAGING_ORIGIN="$STAGING_ORIGIN" node scripts/staging-prediction-isolation.mjs`. The test creates actual predictions, verifies ownership and duplicate rejection, and does not erase them; a window closure may make it inconclusive. Never use real fan accounts or production. It does not prove isolation across all cycles/races; use full backend tests too.
+4. **Failure/recovery:** after explicit authorization, backup and isolation verification, `CONFIRM_DESTRUCTIVE_STAGING_FAILURE_TEST=yes STAGING_VM_ISOLATED=yes DEPLOY_ENV_FILE=... STAGING_ORIGIN=... scripts/staging-restart-check.sh` kills the simulator process and waits for Docker restart and advancing sequence. It modifies the running service, and the boolean flags do not prove isolation. Independently verify all sequence gaps, missed replay, health, downtime, graceful shutdown, API/outbox/AI restarts, actual PostgreSQL and Redis outages, retained data, pool recovery and stable cadence. Failed recovery is a release blocker.
+5. **AI provider:** the protected environment on an authorized runner may run `CONFIRM_BILLABLE_AI_TEST=yes node scripts/ai-provider-smoke.mjs` with a configured key and explicitly selected model. This makes four billable synthetic requests (one commentary, two moderation, one Ask classifier), prints no responses or secrets and is not full quality/coverage testing. Verify actual API/worker model support, appropriate human-reviewed moderation/Ask/refusal fixtures, billable usage, latency, quota, price and provider dashboard. Record request/error/latency aggregates, not private text or secrets. Use read-only `scripts/acceptance-observability.sql` through protected credentials to inspect cadence, sequence continuity, pending jobs and actual AI-vs-fallback coverage over the measured window. Every required ball's AI result, backlog recovery and sustained throughput need proof; one four-request smoke cannot establish them.
+6. **Accessibility and PWA:** perform real-device and keyboard/screen-reader testing against staging only when approved. Push and avatar validation are deferred unless mandatory; if later approved see `REAL_DEVICE_CHECKLIST.md`.
+7. **CI:** when repository access and workflow execution are explicitly authorized, push/review the workflow or dispatch it in the intended GitHub repository, record run URL and commit SHA, check every backend suite has zero skipped tests, browser/PWA results, migrations, audit and logs for secrets. No GitHub connector/repository has been authorized here and the hosted workflow has not run.
+
+## Release decision and evidence
+
+Use `docs/REMAINING_WORK.md` as the current PASS/FAIL/BLOCKED/DEFERRED ledger. Attach sanitized timestamps, build/commit identifiers, host/test configuration, observed metrics and operator sign-off to each run. A local pass or a process being `healthy` is not a hosted pass. Do not claim contest readiness without the complete statement, actual HTTPS/50-client/AI/recovery evidence, security review, backup and restore, and explicit release approval.

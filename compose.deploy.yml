@@ -1,0 +1,226 @@
+# Deployment template: HTTP is localhost-only. Put a correctly configured TLS reverse proxy in front.
+# Keep production secrets in an environment file outside source control.
+x-server: &server
+  build:
+    context: .
+    dockerfile: infra/Dockerfile.server
+  environment: &server-env
+    NODE_ENV: production
+    # Default service credential: api role (DML only, no DDL). Migrate/workers override below.
+    DATABASE_URL: postgresql://krikbuzz_api:${API_DB_PASSWORD:?Set API_DB_PASSWORD}@postgres:5432/${POSTGRES_DB:?Set POSTGRES_DB}?schema=public
+    REDIS_URL: redis://redis:6379
+    JWT_SECRET: ${JWT_SECRET:?Set a unique random JWT_SECRET}
+    APP_ORIGIN: ${APP_ORIGIN:?Set the HTTPS public origin}
+    WS_ALLOWED_ORIGINS: ${WS_ALLOWED_ORIGINS:?Set the HTTPS WebSocket origin allowlist}
+    VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+    VAPID_SUBJECT: ${VAPID_SUBJECT:-}
+    SMTP_URL: ${SMTP_URL:-}
+    MAIL_FROM: ${MAIL_FROM:-}
+    APP_BASE_URL: ${APP_BASE_URL:-}
+    AI_PROVIDER: ${AI_PROVIDER:-}
+    AI_MODEL: ${AI_MODEL:-}
+    AICREDITS_API_KEY: ${AICREDITS_API_KEY:-}
+    AICREDITS_MODEL: ${AICREDITS_MODEL:-mistralai/mistral-nemo}
+    AICREDITS_BASE_URL: ${AICREDITS_BASE_URL:-https://api.aicredits.in/v1}
+    GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    GEMINI_MODEL: ${GEMINI_MODEL:-}
+    # Empty means "use the provider-aware code defaults" (AICredits: 120/min,
+    # 300k/day; Gemini free tier: 15/min, 500/day). Set explicitly to cap at
+    # your key's own RPM (see GET https://api.aicredits.in/v1/key).
+    AI_PROVIDER_RPM: ${AI_PROVIDER_RPM:-}
+    AI_PROVIDER_RPD: ${AI_PROVIDER_RPD:-}
+    AI_INTERACTIVE_RESERVED_RPM: ${AI_INTERACTIVE_RESERVED_RPM:-}
+    AI_INTERACTIVE_RESERVED_RPD: ${AI_INTERACTIVE_RESERVED_RPD:-}
+    AI_PROVIDER_BUDGET_NAMESPACE: ${AI_PROVIDER_BUDGET_NAMESPACE:-default}
+    AI_COMMENTARY_MAX_ATTEMPTS: ${AI_COMMENTARY_MAX_ATTEMPTS:-8}
+    MATCH_SUMMARY_AI_ENABLED: ${MATCH_SUMMARY_AI_ENABLED:-false}
+    MATCH_SUMMARY_AI_QUOTA_CONFIRMED: ${MATCH_SUMMARY_AI_QUOTA_CONFIRMED:-false}
+    MATCH_SUMMARY_DAILY_LIMIT: ${MATCH_SUMMARY_DAILY_LIMIT:-0}
+    TRUST_PROXY_HOPS: '1'
+    DEMO_TICK_MS: ${DEMO_TICK_MS:-2500}
+    FICTIONAL_FIXTURES_ENABLED: ${FICTIONAL_FIXTURES_ENABLED:-false}
+    VISUAL_SIMULATION_ENABLED: ${VISUAL_SIMULATION_ENABLED:-false}
+    AVATAR_STORAGE: ${AVATAR_STORAGE:-database}
+    AVATAR_STORAGE_DIR: ${AVATAR_STORAGE_DIR:-data/avatars}
+    COMMENTARY_CONCURRENCY: ${COMMENTARY_CONCURRENCY:-3}
+    RETENTION_INTERVAL_MS: ${RETENTION_INTERVAL_MS:-3600000}
+  restart: unless-stopped
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      MIGRATE_DB_PASSWORD: ${MIGRATE_DB_PASSWORD:?Set MIGRATE_DB_PASSWORD}
+      API_DB_PASSWORD: ${API_DB_PASSWORD:?Set API_DB_PASSWORD}
+      WORKER_DB_PASSWORD: ${WORKER_DB_PASSWORD:?Set WORKER_DB_PASSWORD}
+    volumes:
+      - 'postgres_data:/var/lib/postgresql/data'
+      - './infra/postgres/create-roles.sql:/opt/krikbuzz/create-roles.sql:ro'
+      - './infra/postgres/init-roles.sh:/docker-entrypoint-initdb.d/20-roles.sh:ro'
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+  redis:
+    image: redis:7-alpine
+    command: ['redis-server', '--appendonly', 'yes', '--maxmemory-policy', 'noeviction']
+    volumes: ['redis_data:/data']
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+  migrate:
+    <<: *server
+    environment:
+      <<: *server-env
+      DATABASE_URL: postgresql://krikbuzz_migrate:${MIGRATE_DB_PASSWORD:?Set MIGRATE_DB_PASSWORD}@postgres:5432/${POSTGRES_DB:?Set POSTGRES_DB}?schema=public
+    command: ['npx', 'prisma', 'migrate', 'deploy', '--schema', 'server/prisma/schema.prisma']
+    depends_on:
+      postgres: {condition: service_healthy}
+    restart: 'no'
+  seed:
+    image: postgres:16-alpine
+    environment:
+      PGHOST: postgres
+      PGDATABASE: ${POSTGRES_DB:?Set POSTGRES_DB}
+      PGUSER: krikbuzz_worker
+      PGPASSWORD: ${WORKER_DB_PASSWORD:?Set WORKER_DB_PASSWORD}
+    volumes: ['./server/sql/demo_seed.sql:/seed/demo_seed.sql:ro']
+    command: ['psql', '-v', 'ON_ERROR_STOP=1', '-f', '/seed/demo_seed.sql']
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    restart: 'no'
+  # Run explicitly with --profile fictional run --rm fictional-seed after migration.
+  # This does not activate fictional matches; the simulator flag is separate.
+  fictional-seed:
+    <<: *server
+    environment:
+      <<: *server-env
+      DATABASE_URL: postgresql://krikbuzz_worker:${WORKER_DB_PASSWORD:?Set WORKER_DB_PASSWORD}@postgres:5432/${POSTGRES_DB:?Set POSTGRES_DB}?schema=public
+    command: ['node', 'server/src/fixtures/seed-fictional-pool.js']
+    profiles: ['fictional']
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    restart: 'no'
+  api:
+    <<: *server
+    stop_grace_period: 25s
+    volumes: ['avatar_data:/app/data/avatars']
+    depends_on:
+      seed: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:3000/api/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 4s
+      retries: 6
+  simulator:
+    <<: *server
+    environment:
+      <<: *server-env
+      DATABASE_URL: postgresql://krikbuzz_worker:${WORKER_DB_PASSWORD:?Set WORKER_DB_PASSWORD}@postgres:5432/${POSTGRES_DB:?Set POSTGRES_DB}?schema=public
+    stop_grace_period: 20s
+    command: ['node', 'server/src/simulator/index.js']
+    depends_on:
+      seed: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+  visuals:
+    <<: *server
+    environment:
+      <<: *server-env
+      DATABASE_URL: postgresql://krikbuzz_worker:${WORKER_DB_PASSWORD:?Set WORKER_DB_PASSWORD}@postgres:5432/${POSTGRES_DB:?Set POSTGRES_DB}?schema=public
+    command: ['node', 'server/src/simulator/visual-worker.js']
+    profiles: ['visuals']
+    depends_on:
+      seed: {condition: service_completed_successfully}
+  outbox:
+    <<: *server
+    environment:
+      <<: *server-env
+      DATABASE_URL: postgresql://krikbuzz_worker:${WORKER_DB_PASSWORD:?Set WORKER_DB_PASSWORD}@postgres:5432/${POSTGRES_DB:?Set POSTGRES_DB}?schema=public
+    command: ['node', 'server/src/outbox/index.js']
+    depends_on:
+      seed: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+  # Mandatory (M6): per-ball AI commentary worker. Requires GEMINI_API_KEY in the
+  # env file; without it this worker exits with a clear error and commentary
+  # remains labelled factual fallback only (never passed off as AI).
+  ai:
+    <<: *server
+    environment:
+      <<: *server-env
+      DATABASE_URL: postgresql://krikbuzz_worker:${WORKER_DB_PASSWORD:?Set WORKER_DB_PASSWORD}@postgres:5432/${POSTGRES_DB:?Set POSTGRES_DB}?schema=public
+    command: ['node', 'server/src/ai/worker.js']
+    depends_on:
+      seed: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+  retention:
+    <<: *server
+    environment:
+      <<: *server-env
+      DATABASE_URL: postgresql://krikbuzz_worker:${WORKER_DB_PASSWORD:?Set WORKER_DB_PASSWORD}@postgres:5432/${POSTGRES_DB:?Set POSTGRES_DB}?schema=public
+    command: ['node', 'server/src/retention/worker.js']
+    depends_on:
+      seed: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+  push:
+    <<: *server
+    environment:
+      <<: *server-env
+      DATABASE_URL: postgresql://krikbuzz_worker:${WORKER_DB_PASSWORD:?Set WORKER_DB_PASSWORD}@postgres:5432/${POSTGRES_DB:?Set POSTGRES_DB}?schema=public
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+    command: ['node', 'server/src/push/worker.js']
+    profiles: ['push']
+    depends_on:
+      seed: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+  web:
+    build:
+      context: .
+      dockerfile: infra/Dockerfile.web
+    ports: ['127.0.0.1:8080:80']
+    depends_on:
+      api: {condition: service_healthy}
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1/']
+      interval: 10s
+      timeout: 3s
+      retries: 6
+    restart: unless-stopped
+  # Separate static admin UI. Bound to host loopback only and deployed by
+  # default (no profile gate, so it cannot be forgotten); put host TLS + an
+  # operator IP/VPN allowlist in front of it (see
+  # infra/nginx-host-admin-https.conf.example). Every admin API operation
+  # still requires ADMIN authentication.
+  admin-web:
+    build:
+      context: .
+      dockerfile: infra/Dockerfile.admin
+    ports: ['127.0.0.1:8081:80']
+    depends_on:
+      api: {condition: service_healthy}
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1/']
+      interval: 10s
+      timeout: 3s
+      retries: 6
+    restart: unless-stopped
+  # Staging-only capture mailbox (never production traffic): start with
+  # --profile mail and set SMTP_URL=smtp://mailpit:1025, then request a
+  # password reset to verify delivery end to end.
+  mailpit:
+    image: axllent/mailpit
+    profiles: ['mail']
+    ports: ['127.0.0.1:1025:1025', '127.0.0.1:8025:8025']
+    restart: 'no'
+
+volumes:
+  postgres_data:
+  redis_data:
+  avatar_data:

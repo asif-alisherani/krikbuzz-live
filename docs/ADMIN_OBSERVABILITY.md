@@ -1,0 +1,23 @@
+# Read-only service observability — batch 3
+
+The observability signals are not proof of control or contest compliance. Development-only pause/resume and AI policies are documented in `SIMULATOR_PAUSE_RUNBOOK.md` and `AI_SERVICE_CONTROLS.md`. `/api/admin/services` remains protected by the database-backed admin role and sends `Cache-Control: no-store`. Dashboard data can be refreshed manually. No audit entry is made for a read; pause/resume requests are separately audited.
+
+## Heartbeats and errors
+
+Simulator (demo match), AI commentary worker, outbox worker and push worker make best-effort Redis reports after completing or failing an iteration. Reporting never waits for or blocks application work; separate nonblocking monitoring connections are used by the AI, outbox and push workers. The simulator also retains its existing leadership heartbeat. Reports use a 60-second TTL, with **observed** at up to 15 seconds old, **stale** after 15 seconds, and **unknown** when absent, invalid, inaccessible or older than 60 seconds. A recent failed outer loop is **degraded**. Clock skew, a long-running job, Redis failure, or a stopped worker can all produce stale/unknown states: neither state proves that a process is stopped. On clean shutdown reports expire naturally; no immediate stopped assertion is made.
+
+A reporting loop is not proof of useful work, provider health, notification delivery, complete queue processing or data correctness. Each service uses one shared key containing the latest reporting instance, not a full per-instance inventory: with multiple instances a healthy report can mask another instance's failure. Monitoring is an operational hint, not a supervisor or alerting system. `SERVICE_HEARTBEAT_PREFIX` can isolate independent installations sharing Redis; use the same value in all workers and API. TTL, version and migration behavior must be validated on the actual deployment before relying on it.
+
+Only fixed, sanitized error codes and timestamps are returned for loop-level failures. Raw exception messages, secrets, request content, provider responses, push endpoints and personal information are not stored in heartbeat data. The last error is process-local and may be overwritten by another instance or disappear on restart/key expiry. Errors handled internally per item do not necessarily fail the outer loop; check queues and actual logs with appropriate access controls.
+
+## Queues and match cadence
+
+For outbox, AI and push, the API reads at most the **oldest 101 pending outbox events** per group and reports a sample count capped at 100, whether there are at least 101, the oldest time and the number with error codes in the first 100. These are bounded samples, not exact total queue sizes. Push samples count expansion requests in `outbox_events`, not individual push deliveries or successful notifications. The AI sample includes summary requests that can remain pending while summary generation is disabled. `null` means the sample query failed; no queue payloads or raw error strings are returned.
+
+The match panel shows the current cycle number, last sequence and stored timestamp of the latest delivery. The reported interval is the difference between the two most recent ball **transaction timestamps**, not measured commit-to-commit latency or a guaranteed generation interval. Fewer than two balls, timestamp anomalies or query failure yield unknown. A healthy API/Redis/database probe does not imply simulator or client delivery health.
+
+WebSocket status reports only whether the current API process has attached a hub and its Redis subscription is ready; it is not an end-to-end socket or replay test. Ask, chat moderation and match-summary provider health remain unknown because they are not independently probed. PostgreSQL and Redis are checked through a simple query/ping; if authentication itself cannot access PostgreSQL, the whole protected endpoint may be unavailable.
+
+## Testing and deployment
+
+See `ADMIN_SERVICE_BATCHES.md` for current evidence. The integration test `server/tests/service-heartbeat.integration.test.js` starts real local processes with empty synthetic test data and explicitly blocks the AI provider fetch; it does not send a provider request or real push. Its dedicated `TEST_MONITOR_DATABASE_URL` must use a permitted local test database name and `TEST_REDIS_URL` must be local. It runs the simulator and changes that disposable database. Never use production or valuable data. Independent production monitoring, secured remote access, metrics retention, alerting, actual device/provider checks and hosted capacity are still unverified.

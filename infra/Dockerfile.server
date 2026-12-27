@@ -1,0 +1,13 @@
+# Build from repository root. Prisma CLI is included for the one-shot migration service.
+FROM node:20-bookworm-slim
+WORKDIR /app
+ENV NODE_ENV=production
+COPY package.json package-lock.json ./
+COPY client/package.json client/package.json
+COPY server/package.json server/package.json
+# Development dependencies include the migration CLI. Revisit the dependency audit before release.
+RUN npm ci --include=dev --no-audit --no-fund
+COPY server ./server
+RUN DATABASE_URL=postgresql://build:build@localhost:5432/build npx prisma generate --schema server/prisma/schema.prisma
+USER node
+CMD ["node", "server/src/index.js"]
