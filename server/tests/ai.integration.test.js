@@ -79,3 +79,29 @@ test('Redis provider budget is shared across independent clients and reserves in
   await a.coolDown(2000);await assert.rejects(b.acquire('interactive'),e=>e instanceof ProviderBudgetError&&e.retryAfterMs>=1000);
  }finally{await r1.del(['krikbuzz:ai-budget:{'+namespace+'}:requests','krikbuzz:ai-budget:{'+namespace+'}:cooldown']);await Promise.allSettled([r1.quit(),r2.quit()]);}
 });
+
+test('batched commentary waits for a group, claims each ball, then flushes an aged partial group',{skip:!url},async()=>{
+ const db=new PrismaClient({datasources:{db:{url}}}),id='ai-batch-'+randomUUID();
+ try{
+  await db.match.create({data:{id,team_a_id:'11111111-1111-4111-8111-111111111111',team_b_id:'22222222-2222-4222-8222-222222222222'}});
+  let now=new Date(Date.now()+5000);
+  await simulatorTick(db,{matchId:id,now});
+  const ball=async()=>{now=new Date(now.getTime()+2500);await simulatorTick(db,{matchId:id,now,makeBall:()=>({batRuns:4,extraRuns:0,extraType:null,wicketType:null})})};
+  let calls=0;
+  const opts={matchId:id,concurrency:2,batchWaitMs:18000,generateBatch:async balls=>{calls++;return balls.map(b=>commentaryOptions(b)[0])}};
+  const single=()=>{throw Error('Expected batched generation')};
+  await ball();
+  assert.equal(await processCommentaryBatch(db,single,opts),0);
+  assert.equal(calls,0);
+  await ball();
+  assert.equal(await processCommentaryBatch(db,single,opts),2);
+  assert.equal(calls,1);
+  assert.equal(await db.commentary.count({where:{rel_ball_id:{match_id:id},source:'AI'}}),2);
+  await ball();
+  await db.outboxEvent.updateMany({where:{match_id:id,event_type:'COMMENTARY_REQUESTED',dispatched_at:null},data:{available_at:new Date(0)}});
+  assert.equal(await processCommentaryBatch(db,single,opts),1);
+  assert.equal(calls,2);
+  assert.equal(await db.commentary.count({where:{rel_ball_id:{match_id:id},source:'AI'}}),3);
+  assert.equal(await db.outboxEvent.count({where:{match_id:id,event_type:'COMMENTARY_READY'}}),3);
+ }finally{await db.$disconnect()}
+});

@@ -65,3 +65,14 @@ test('commentary batch with concurrency 1 keeps sequential semantics', async () 
   assert.equal(count, 1);
   assert.equal(updated.length, 1);
 });
+
+test('batched worker finalizes each claimed ball with one provider request', async () => {
+  const {db,updated,createdEvents}=fakeDb();
+  let calls=0;
+  const count=await processCommentaryBatch(db,()=>{throw Error('single generation must not run')},{
+    concurrency:2,batchWaitMs:12500,generateBatch:async balls=>{calls++;return balls.map(ball=>'AI '+ball.id)}
+  });
+  assert.equal(count,2);assert.equal(calls,1);
+  assert.deepEqual(updated.map(u=>u.text).sort(),['AI ball-1','AI ball-2']);
+  assert.equal(createdEvents.length,2);
+});

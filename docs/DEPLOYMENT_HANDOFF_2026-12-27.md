@@ -51,3 +51,7 @@ For real-provider verification, do the bounded four-request smoke test after set
 - Production-mode API, Redis, PostgreSQL, fictional seed (10 teams / 180 players), simulator and AI worker smoke passed with three observed deliveries at roughly five-second intervals. AI transport was mocked, using no real provider credentials or wallet credit.
 - Fan and admin production builds and static deployment checks passed. The isolated health probe correctly returned AICredits and made one budgeted mocked request for two concurrent checks.
 - Actual Azure deployment, TLS, hosted load, device push, real-provider latency/quality and budget coverage are still to be checked. Full fluent Hindi review, production remote worker management and team/player editing remain optional future work for this deadline.
+
+## Multi-platform alternative
+
+See [MULTIPLATFORM_DEPLOYMENT.md](MULTIPLATFORM_DEPLOYMENT.md) for Vercel/Voroa/Railway/Aiven deployment. The new runtime defaults use 2500 ms and zero additional match gap; the previous five-second local smoke remains historical. Real hosted cadence and AI coverage are still unverified.

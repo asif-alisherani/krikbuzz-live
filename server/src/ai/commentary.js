@@ -21,3 +21,30 @@ export function createCommentaryGenerator(generateJson){return async ball=>{
  if(!value||Object.keys(value).length!==3||!commentaryLeads.includes(value.lead)||!options.includes(value.outcome)||!commentaryClosings.includes(value.closing))throw Error('Unverified commentary');
  return (value.lead==='NONE'?'':value.lead)+value.outcome+(value.closing==='NONE'?'':value.closing);
 }}
+
+/** Make one provider call for a group of independent balls, using compact numeric
+ * choices. Each output is separately constrained to that ball's validated text.
+ * No match-level stats or other user data is sent to the provider. */
+export function createBatchedCommentaryGenerator(generateJson) {
+ return async balls=>{
+  if(!Array.isArray(balls)||balls.length<1||balls.length>10)throw Error('Invalid commentary batch');
+  const options=balls.map(commentaryOptions);
+  const text=JSON.stringify({leads:commentaryLeads,closings:commentaryClosings,balls:balls.map((b,i)=>({
+   i,legal:b.legal,batRuns:b.bat_runs,extraRuns:b.extra_runs,extraType:b.extra_type,wicketType:b.wicket_type,outcomes:options[i]
+  }))});
+  const value=await generateJson({
+   system:'English only. For each ball independently choose zero-based indexes for lead, outcome, closing. Return JSON {"choices":[{"i":0,"lead":0,"outcome":0,"closing":0},...]} with exactly one entry per supplied i. Use only the facts of that ball; do not invent anything.',
+   text,schema:{type:'OBJECT',properties:{choices:{type:'ARRAY',items:{type:'OBJECT',properties:{i:{type:'INTEGER'},lead:{type:'INTEGER'},outcome:{type:'INTEGER'},closing:{type:'INTEGER'}},required:['i','lead','outcome','closing']}}},required:['choices']},
+   maxTokens:40+balls.length*40
+  });
+  if(!value||Object.keys(value).length!==1||!Array.isArray(value.choices)||value.choices.length!==balls.length)throw Error('Unverified commentary batch');
+  const lines=new Array(balls.length),within=(n,list)=>Number.isInteger(n)&&n>=0&&n<list.length;
+  for(const row of value.choices){
+   if(!row||Object.keys(row).length!==4||!within(row.i,balls)||lines[row.i]!==undefined||
+    !within(row.lead,commentaryLeads)||!within(row.outcome,options[row.i])||!within(row.closing,commentaryClosings))throw Error('Unverified commentary batch item');
+   const lead=commentaryLeads[row.lead],closing=commentaryClosings[row.closing];
+   lines[row.i]=(lead==='NONE'?'':lead)+options[row.i][row.outcome]+(closing==='NONE'?'':closing);
+  }
+  return lines;
+ }
+}
