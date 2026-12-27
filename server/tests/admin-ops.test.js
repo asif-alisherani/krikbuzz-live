@@ -15,7 +15,8 @@ const healthySnapshot = () => ({
     simulator: {state: 'observed', lastHeartbeat: new Date().toISOString(), lastError: null},
     outbox: {state: 'observed', lastHeartbeat: new Date().toISOString(), lastError: null},
     'ai-worker': {state: 'observed', lastHeartbeat: new Date().toISOString(), lastError: null},
-    push: {state: 'observed', lastHeartbeat: new Date().toISOString(), lastError: null}
+    push: {state: 'observed', lastHeartbeat: new Date().toISOString(), lastError: null},
+    retention: {state: 'observed', lastHeartbeat: new Date().toISOString(), lastError: null}
   }
 });
 
@@ -38,6 +39,15 @@ test('evaluateOpsAlerts: healthy snapshot has no alerts; breaches and missing he
   const critical = evaluateOpsAlerts(down, thresholds);
   assert.deepEqual(critical.map(a => a.code), ['DATABASE_UNAVAILABLE', 'REDIS_UNAVAILABLE']);
   assert.ok(critical.every(a => a.severity === 'critical'));
+
+  const mismatch = healthySnapshot();
+  mismatch.expected = {mode: 'competition', simulatorPolicyVersion: 3};
+  mismatch.services.simulator = {state: 'observed', lastHeartbeat: new Date().toISOString(), lastError: null, mode: 'development', simulator: {state: 'active', policyVersion: 2, mode: 'development'}};
+  mismatch.services.outbox = {...mismatch.services.outbox, mode: 'competition'};
+  const mismatchAlerts = evaluateOpsAlerts(mismatch, thresholds);
+  assert.ok(mismatchAlerts.some(a => a.code === 'SERVICE_MODE_MISMATCH' && a.service === 'simulator'));
+  assert.ok(!mismatchAlerts.some(a => a.code === 'SERVICE_MODE_MISMATCH' && a.service === 'outbox'));
+  assert.ok(mismatchAlerts.some(a => a.code === 'SERVICE_POLICY_VERSION_MISMATCH'));
 
   assert.deepEqual(opsThresholds({}), {outboxPending: 1000, commentaryPending: 500, commentaryFailed: 50});
   assert.equal(opsThresholds({OPS_OUTBOX_ALERT_THRESHOLD: '25'}).outboxPending, 25);

@@ -3,7 +3,7 @@ import {randomUUID} from 'node:crypto';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const workers=new Set(['simulator','outbox','ai','push']),actions=new Set(['start','stop','restart']);
 export async function recordWorkerRequest(db,{id,actorId,worker,action,reason,mode,ttlSeconds=60}){
- if(mode!=='development')throw Object.assign(Error('Worker control restricted'),{code:'MODE_RESTRICTED'});
+ if(!['development','competition'].includes(mode))throw Object.assign(Error('Worker control restricted'),{code:'MODE_RESTRICTED'});
  if(!UUID.test(id||'')||!UUID.test(actorId||'')||!workers.has(worker)||!actions.has(action)||typeof reason!=='string'||reason.trim()!==reason||reason.length<5||reason.length>200||/[\u0000-\u001f\u007f]/.test(reason)||!Number.isSafeInteger(ttlSeconds)||ttlSeconds<1||ttlSeconds>300)throw Object.assign(Error('Invalid request'),{code:'INVALID_INPUT'});
  return db.$transaction(async tx=>{
   const actors=await tx.$queryRaw`SELECT id,role,is_active FROM users WHERE id=${actorId}::uuid FOR UPDATE`;
@@ -19,7 +19,7 @@ export async function recordWorkerRequest(db,{id,actorId,worker,action,reason,mo
 
 /** One-way durable claim. Unresolved CLAIMED requests require operator reconciliation; never auto-retry. */
 export async function claimWorkerRequest(db,{id,mode}){
- if(mode!=='development')throw Object.assign(Error('Worker control restricted'),{code:'MODE_RESTRICTED'});
+ if(!['development','competition'].includes(mode))throw Object.assign(Error('Worker control restricted'),{code:'MODE_RESTRICTED'});
  if(!UUID.test(id||''))throw Object.assign(Error('Invalid request'),{code:'INVALID_INPUT'});
  return db.$transaction(async tx=>{
   const rows=await tx.$queryRaw`SELECT id,actor_id,worker,action,status,expires_at <= clock_timestamp() AS expired FROM worker_control_requests WHERE id=${id}::uuid FOR UPDATE`;
@@ -34,7 +34,7 @@ export async function claimWorkerRequest(db,{id,mode}){
 }
 /** Only the holder of the exact active claim can record an outcome. Never infer health. */
 export async function finishWorkerRequest(db,{id,claimToken,outcome,mode}){
- if(mode!=='development')throw Object.assign(Error('Worker control restricted'),{code:'MODE_RESTRICTED'});
+ if(!['development','competition'].includes(mode))throw Object.assign(Error('Worker control restricted'),{code:'MODE_RESTRICTED'});
  if(!UUID.test(id||'')||!UUID.test(claimToken||'')||!['SUCCEEDED','FAILED','UNKNOWN'].includes(outcome))throw Object.assign(Error('Invalid outcome'),{code:'INVALID_INPUT'});
  return db.$transaction(async tx=>{
   const rows=await tx.$queryRaw`UPDATE worker_control_requests SET status=${outcome},claim_token=NULL WHERE id=${id}::uuid AND status='CLAIMED' AND claim_token=${claimToken}::uuid RETURNING id`;

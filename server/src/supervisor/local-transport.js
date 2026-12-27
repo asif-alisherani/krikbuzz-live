@@ -5,7 +5,7 @@
 import http from 'node:http';import fs from 'node:fs/promises';import path from 'node:path';import {timingSafeEqual} from 'node:crypto';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function requireConfig({socketPath,secret,nodeEnv,mode}){
- if(!['development','test'].includes(nodeEnv)||mode!=='development')throw Error('Supervisor transport disabled');
+ if(!['development','test','production'].includes(nodeEnv)||!['development','competition'].includes(mode))throw Error('Supervisor transport disabled');
  if(typeof socketPath!=='string'||!path.isAbsolute(socketPath)||Buffer.byteLength(socketPath)>100||path.basename(socketPath)!=='supervisor.sock')throw Error('Invalid socket path');
  if(typeof secret!=='string'||!/^[-_A-Za-z0-9]{43,128}$/.test(secret))throw Error('Invalid supervisor capability');
 }

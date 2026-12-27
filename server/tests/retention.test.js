@@ -22,6 +22,10 @@ function fakeDb({failModel = null} = {}) {
     passwordResetToken: model('passwordResetToken'),
     userSessionRevocation: model('userSessionRevocation'),
     userNotification: model('userNotification'),
+    chatMessage: model('chatMessage'),
+    matchReaction: model('matchReaction'),
+    matchPollVote: model('matchPollVote'),
+    customMatchPollVote: model('customMatchPollVote'),
     async $executeRaw() { calls.push({name: 'raw-delete'}); return 5; },
     async $queryRaw() { return [{n: 9}]; }
   };
@@ -37,6 +41,10 @@ test('retention deletes from every operational table and reports counts', async 
   assert.equal(results.password_reset_tokens, 3);
   assert.equal(results.user_session_revocations, 3);
   assert.equal(results.user_notifications, 3);
+  assert.equal(results.chat_messages, 3);
+  assert.equal(results.match_reactions, 3);
+  assert.equal(results.match_poll_votes, 3);
+  assert.equal(results.custom_match_poll_votes, 3);
   // push_deliveries has no Prisma model: raw SQL sweep.
   assert.equal(results.push_deliveries, 5);
   assert.ok(calls.some(c => c.name === 'raw-delete'));
@@ -61,4 +69,21 @@ test('a failing sweep is logged and does not block the rest', async () => {
   assert.equal(results.login_attempts, null);
   assert.equal(results.outbox_events, 3);
   assert.ok(warned.some(m => m.includes('login_attempts')));
+});
+
+test('retention periods are configurable and 0 disables a sweep', async () => {
+  const {db, calls} = fakeDb();
+  const now = new Date('2026-08-01T00:00:00Z');
+  const results = await runRetentionCleanup(db, {now, retentionDays: {chatMessages: 10, matchReactions: 0, matchPollVotes: 30, customMatchPollVotes: 30}});
+  assert.equal(results.match_reactions, 'disabled');
+  assert.ok(!calls.some(c => c.name === 'matchReaction'), 'disabled sweep must not delete');
+  const chat = calls.find(c => c.name === 'chatMessage');
+  assert.equal(chat.where.created_at.lt.toISOString(), '2026-07-22T00:00:00.000Z');
+  const poll = calls.find(c => c.name === 'matchPollVote');
+  assert.equal(poll.where.created_at.lt.toISOString(), '2026-07-02T00:00:00.000Z');
+  const custom = calls.find(c => c.name === 'customMatchPollVote');
+  assert.equal(custom.where.created_at.lt.toISOString(), '2026-07-02T00:00:00.000Z');
+  // Defaults still apply where not overridden.
+  const outbox = calls.find(c => c.name === 'outboxEvent');
+  assert.equal(outbox.where.dispatched_at.lt.toISOString(), '2026-07-02T00:00:00.000Z');
 });

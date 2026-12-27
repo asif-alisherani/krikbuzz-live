@@ -1,6 +1,7 @@
 import {readWorkerHeartbeat} from './heartbeat.js';
 import {readProviderBudgetConfig} from '../ai/provider-budget.js';
 import {resolveAiConfig} from '../ai/provider.js';
+import {serviceMode} from './service-policy.js';
 
 /**
  * Operations health snapshot for administrators: dependency checks, queue
@@ -9,7 +10,7 @@ import {resolveAiConfig} from '../ai/provider.js';
  * independently so partial outages report nulls instead of failing the call.
  * Pairs with scripts/ops-alert-check.mjs for webhook alerting.
  */
-const SERVICES = ['simulator', 'outbox', 'ai-worker', 'push'];
+const SERVICES = ['simulator', 'outbox', 'ai-worker', 'push', 'retention'];
 
 function threshold(env, name, fallback) {
   const n = Number(env[name]);
@@ -40,6 +41,11 @@ export function evaluateOpsAlerts(snapshot, thresholds = opsThresholds()) {
     if (!heartbeat) alerts.push({severity: 'warn', code: 'SERVICE_HEARTBEAT_MISSING', service, message: `${service} worker has not reported a heartbeat.`});
     else if (heartbeat.state === 'stale') alerts.push({severity: 'warn', code: 'SERVICE_HEARTBEAT_STALE', service, message: `${service} worker heartbeat is stale.`});
     else if (heartbeat.state === 'degraded') alerts.push({severity: 'warn', code: 'SERVICE_DEGRADED', service, message: `${service} worker reported a recent failure.`});
+    if (heartbeat?.mode && snapshot.expected?.mode && heartbeat.mode !== snapshot.expected.mode)
+      alerts.push({severity: 'warn', code: 'SERVICE_MODE_MISMATCH', service, message: `${service} worker is running in ${heartbeat.mode} mode but the API expects ${snapshot.expected.mode}.`});
+    const policyVersion = heartbeat?.simulator?.policyVersion;
+    if (service === 'simulator' && policyVersion != null && snapshot.expected?.simulatorPolicyVersion != null && policyVersion !== snapshot.expected.simulatorPolicyVersion)
+      alerts.push({severity: 'warn', code: 'SERVICE_POLICY_VERSION_MISMATCH', service, message: `Simulator is on policy version ${policyVersion} but the database is at version ${snapshot.expected.simulatorPolicyVersion}.`});
   }
   return alerts;
 }
@@ -87,8 +93,11 @@ export function registerOps(app, {db, redis, requireAdmin, aiConfigured = false}
       const latestCalibration = await safe(() => db.winProbabilityCalibration?.findFirst?.({orderBy: {created_at: 'desc'}, select: {created_at: true, sample_size: true}}));
       const calibration = latestCalibration ? {fittedAt: latestCalibration.created_at, sampleSize: latestCalibration.sample_size} : null;
 
+      const policyRow = await safe(() => db.servicePolicy?.findUnique?.({where: {service_key: 'simulator'}, select: {version: true}}));
+      const expected = {mode: serviceMode(), simulatorPolicyVersion: typeof policyRow?.version === 'number' ? policyRow.version : null};
       const snapshot = {
         checkedAt,
+        expected,
         database,
         redis: redisInfo,
         queues: {

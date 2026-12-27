@@ -28,7 +28,7 @@ function sanitizedEnv(worker){const env={DOTENV_CONFIG_PATH:'/dev/null',WORKER_C
 export class WorkerController {
  #spawn; #children=new Map(); #busy=new Set(); #closed=false; #timeout; #startTimeout;
  constructor({nodeEnv,mode,explicitOptIn,spawn=nodeSpawn,stopTimeoutMs=15000,startTimeoutMs=12000}={}) {
-  if(!['development','test'].includes(nodeEnv)||mode!=='development'||explicitOptIn!==true)throw Error('Worker supervisor disabled');
+  if(!['development','test','production'].includes(nodeEnv)||!['development','competition'].includes(mode)||explicitOptIn!==true)throw Error('Worker supervisor disabled');
   if(!Number.isSafeInteger(stopTimeoutMs)||stopTimeoutMs<1||stopTimeoutMs>120000||!Number.isSafeInteger(startTimeoutMs)||startTimeoutMs<1||startTimeoutMs>120000)throw Error('Invalid supervisor timeout');
   this.#spawn=spawn;this.#timeout=stopTimeoutMs;this.#startTimeout=startTimeoutMs;
  }

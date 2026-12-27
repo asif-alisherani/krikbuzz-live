@@ -2,7 +2,7 @@
 import pg from 'pg';import {randomUUID} from 'node:crypto';
 const LOCK_A=1262638931,LOCK_B=1465012818;
 export async function acquireSupervisorOwnership({connectionString,nodeEnv,mode,onLost=()=>{}}){
- if(!['development','test'].includes(nodeEnv)||mode!=='development')throw Error('Supervisor ownership disabled');
+ if(!['development','test','production'].includes(nodeEnv)||!['development','competition'].includes(mode))throw Error('Supervisor ownership disabled');
  const client=new pg.Client({connectionString,connectionTimeoutMillis:5000});let released=false,owned=false,lost=false;const owner=randomUUID();
  const markLost=()=>{if(owned&&!released&&!lost){lost=true;onLost()}};client.on('error',markLost);client.on('end',markLost);
  try{

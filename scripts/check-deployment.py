@@ -33,6 +33,9 @@ assert 'proxy_set_header X-Forwarded-For $remote_addr;' in host_nginx
 assert 'proxy_set_header X-Forwarded-For $krikbuzz_client_ip;' in nginx
 assert '127.0.0.1:8080:80' in str(services['web']['ports'])
 assert '.env' in ignore and '.env.*' in ignore and 'node_modules' in ignore
+def _env_keys(text):
+ return {line.split('=',1)[0] for line in text.splitlines() if line and not line.startswith('#') and '=' in line}
+assert _env_keys((root/'infra/deploy.env.example').read_text()) <= _env_keys((root/'.env.example').read_text())
 print('Static deployment checks passed. Docker build, Compose startup and native sharp runtime remain unverified.')
 admin=services['admin-web']
 assert admin['ports']==['127.0.0.1:8081:80'] and 'profiles' not in admin and 'healthcheck' in admin

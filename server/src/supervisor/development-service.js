@@ -1,10 +1,11 @@
 /**
- * Development-only local prototype. Deliberately not connected to the HTTP API
- * or deployment configuration. Never run beside independently managed workers.
+ * Local supervisor service behind the same-UID capability trust boundary.
+ * Activation is gated at the process entrypoint (supervisorServerGate);
+ * never run beside independently managed workers.
  */
 import {WorkerController,supervisedWorkers} from './worker-controller.js';import {acquireSupervisorOwnership} from './ownership.js';import {startSupervisorTransport} from './local-transport.js';import {executeWorkerRequest} from './request-executor.js';
 export async function startDevelopmentSupervisor({db,connectionString,socketPath,secret,nodeEnv,mode,explicitOptIn,isolatedWorkersConfirmed}){
- if(!db||explicitOptIn!==true||isolatedWorkersConfirmed!==true||!['test','development'].includes(nodeEnv)||mode!=='development')throw Error('Development supervisor is disabled');
+ if(!db||explicitOptIn!==true||isolatedWorkersConfirmed!==true||!['test','development','production'].includes(nodeEnv)||!['development','competition'].includes(mode))throw Error('Supervisor service is disabled');
  const controller=new WorkerController({nodeEnv,mode,explicitOptIn:true,stopTimeoutMs:20000});let lost=false,transport;
  const ownership=await acquireSupervisorOwnership({connectionString,nodeEnv,mode,onLost:()=>{lost=true;controller.close();void transport?.close().catch(()=>{})}});
  try{

@@ -5,7 +5,7 @@ import {claimWorkerRequest,finishWorkerRequest} from './request-ledger.js';
  * not expose it until those independent security boundaries are implemented.
  */
 export async function executeWorkerRequest({db,controller,id,mode}){
- if(mode!=='development')throw Object.assign(Error('Worker control restricted'),{code:'MODE_RESTRICTED'});
+ if(!['development','competition'].includes(mode))throw Object.assign(Error('Worker control restricted'),{code:'MODE_RESTRICTED'});
  // A claim and its audit commit before any external side effect occurs.
  const claim=await claimWorkerRequest(db,{id,mode});
  if(!claim)return {status:'NOT_CLAIMED'};

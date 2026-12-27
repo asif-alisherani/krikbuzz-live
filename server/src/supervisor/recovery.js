@@ -2,7 +2,7 @@ import pg from 'pg';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,workers=['ai','outbox','push','simulator'];
 /** Internal recovery primitive, not a remotely exposed endpoint. Never kills processes. */
 export async function recoverSupervisor({connectionString,actorId,reason,nodeEnv,mode,allWorkersCoordinated}){
- if(!['development','test'].includes(nodeEnv)||mode!=='development'||allWorkersCoordinated!==true)throw Error('Supervisor recovery disabled');
+ if(!['development','test','production'].includes(nodeEnv)||!['development','competition'].includes(mode)||allWorkersCoordinated!==true)throw Error('Supervisor recovery disabled');
  if(!UUID.test(actorId||'')||typeof reason!=='string'||reason.trim()!==reason||reason.length<5||reason.length>200||/[\u0000-\u001f\u007f]/.test(reason))throw Error('Invalid recovery request');
  const client=new pg.Client({connectionString,connectionTimeoutMillis:5000});client.on('error',()=>{});
  try{

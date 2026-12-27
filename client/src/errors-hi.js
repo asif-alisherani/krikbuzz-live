@@ -37,5 +37,7 @@ export const errorsHi={
 'Provide a role or active change.':'भूमिका या सक्रिय स्थिति में परिवर्तन दें।',
 'Choose a valid role filter.':'मान्य भूमिका फ़िल्टर चुनें।',
 'Choose a valid status filter.':'मान्य स्थिति फ़िल्टर चुनें।',
-'Search text is too long.':'खोज पाठ बहुत लंबा है।'
+'Search text is too long.':'खोज पाठ बहुत लंबा है।',
+'Too many prediction attempts. Please try again later.':'बहुत अधिक भविष्यवाणी प्रयास। कृपया बाद में पुनः प्रयास करें।',
+'Prediction service is temporarily unavailable.':'भविष्यवाणी सेवा अस्थायी रूप से अनुपलब्ध है।'
 };
