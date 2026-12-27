@@ -111,6 +111,11 @@ model User {
   role UserRole @default(FAN)
   is_active Boolean @default(true)
   avatar_url String?
+  password_changed_at DateTime @default(now()) @db.Timestamptz(6)
+  tokens_valid_after DateTime? @db.Timestamptz(6)
+  failed_login_attempts Int @default(0)
+  account_locked_until DateTime? @db.Timestamptz(6)
+  deleted_at DateTime? @db.Timestamptz(6)
   created_at DateTime @default(now()) @db.Timestamptz(6)
   updated_at DateTime @default(now()) @db.Timestamptz(6)
   refs_match_reactions MatchReaction[]
@@ -405,6 +410,8 @@ model InningsSummary {
   highlights Json?
   source AISource?
   generated_at DateTime? @db.Timestamptz(6)
+  headline String?
+  summary_text String?
   rel_innings_id Innings @relation("innings_summaries_innings_id", fields: [innings_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_innings_summaries_innings_id")
   @@map("innings_summaries")
 }
