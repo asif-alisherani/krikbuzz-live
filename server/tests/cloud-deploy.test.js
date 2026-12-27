@@ -45,3 +45,8 @@ test('one-shot init does not require Redis',()=>{
 
 // The repository's backend CI test glob also covers the browser-side URL helper.
 import '../../client/tests/websocket-url.test.mjs';
+
+test('Aiven public TLS Valkey URI is normalized and does not require a private CA',()=>{
+ const configured=cloudEnvironment({...env,REDIS_URL:'valkeys://default:password@cache.example:123',AIVEN_VALKEY_CA_PEM:''},'workers');
+ try{assert.equal(configured.env.REDIS_URL,'rediss://default:password@cache.example:123');assert.notEqual(configured.env.NODE_TLS_REJECT_UNAUTHORIZED,'0');assert.ok(existsSync(configured.env.NODE_EXTRA_CA_CERTS))}finally{configured.cleanup()}
+});
