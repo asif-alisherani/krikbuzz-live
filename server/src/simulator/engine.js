@@ -72,8 +72,8 @@ async function queuePredictionOpportunity(tx,matchId,previousOverId,seq=null){
  await tx.outboxEvent.createMany({data:[{match_id:matchId,event_type:'PUSH_PREDICTION_REQUESTED',ball_seq:seq,payload:{overId},idempotency_key:`push-prediction:${overId}`}],skipDuplicates:true});
 }
 /** One atomic tick. When enabled, lock simulator policy before match and over. Caller holds leadership. */
-export async function simulatorTick(db,{matchId='demo',intervalMs=2500,now=new Date(),makeBall=null,fictionalFixtures=false,random=Math.random,summaryAiEnabled=false,visualSimulationEnabled=false,enforcePausePolicy=false}={}){
- if(!Number.isSafeInteger(intervalMs)||intervalMs<1||!Number.isFinite(now.getTime())||makeBall!==null&&typeof makeBall!=='function'||typeof random!=='function')throw Error('Invalid simulator options');
+export async function simulatorTick(db,{matchId='demo',intervalMs=2500,matchGapMs=0,now=new Date(),makeBall=null,fictionalFixtures=false,random=Math.random,summaryAiEnabled=false,visualSimulationEnabled=false,enforcePausePolicy=false}={}){
+ if(!Number.isSafeInteger(intervalMs)||intervalMs<1||!Number.isSafeInteger(matchGapMs)||matchGapMs<0||matchGapMs>300000||!Number.isFinite(now.getTime())||makeBall!==null&&typeof makeBall!=='function'||typeof random!=='function')throw Error('Invalid simulator options');
  let policyVersion=null;
  const result=await db.$transaction(async tx=>{
   if(enforcePausePolicy&&matchId==='demo'){
@@ -148,7 +148,7 @@ export async function simulatorTick(db,{matchId='demo',intervalMs=2500,now=new D
   const payload={type:'ball',matchId:match.id,seq:Number(seq),innings:innings.ordinal,over:over.over_no,ball:e.ballInOver,legal:e.legal,runs:e.totalRuns,batRuns:e.batRuns,extras:e.extraRuns,wicket:!!e.wicketType,score:after};
   await tx.outboxEvent.createMany({data:[{match_id:match.id,event_type:'BALL_COMMITTED',ball_seq:seq,payload,idempotency_key:`ball:${match.id}:${seq}`},{match_id:match.id,event_type:'COMMENTARY_REQUESTED',ball_seq:seq,payload:{ballId:ball.id,seq:Number(seq)},idempotency_key:`commentary:${ball.id}`},...(visualSimulationEnabled?[{match_id:match.id,event_type:'VISUAL_REQUESTED',ball_seq:seq,payload:{ballId:ball.id},idempotency_key:`visual:${ball.id}`}]:[]),...(e.wicketType?[{match_id:match.id,event_type:'PUSH_WICKET_REQUESTED',ball_seq:seq,payload:{ballId:ball.id,seq:Number(seq)},idempotency_key:`push-wicket:${ball.id}`}]:[]),...(lifecycle.some(x=>x.type==='MATCH_COMPLETED')?[{match_id:match.id,event_type:'PUSH_RESULT_REQUESTED',ball_seq:seq,payload:{cycle:cycle.cycle_no,seq:Number(seq)},idempotency_key:`push-result:${cycle.id}`}]:[]),...(summaryAiEnabled&&lifecycle.some(x=>x.type==='MATCH_COMPLETED')?[{match_id:match.id,event_type:'MATCH_SUMMARY_REQUESTED',ball_seq:seq,payload:{cycle:cycle.cycle_no},idempotency_key:`match-summary:${cycle.id}`}]:[]),...(summaryAiEnabled&&lifecycle.some(x=>x.type==='INNINGS_COMPLETED')?[{match_id:match.id,event_type:'INNINGS_SUMMARY_REQUESTED',ball_seq:seq,payload:{inningsId:innings.id},idempotency_key:`innings-summary:${innings.id}`}]:[])]});
   await queuePredictionOpportunity(tx,match.id,previousPredictionOverId,seq);
-  await tx.match.update({where:{id:match.id},data:{last_seq:seq,next_ball_at:new Date(now.getTime()+intervalMs),version:{increment:1}}});
+  await tx.match.update({where:{id:match.id},data:{last_seq:seq,next_ball_at:new Date(now.getTime()+(lifecycle.some(x=>x.type==='MATCH_COMPLETED')?Math.max(intervalMs,matchGapMs):intervalMs)),version:{increment:1}}});
   return {status:'committed',seq:Number(seq),inningsComplete:reduced.inningsComplete};
  },{timeout:10000});
  return policyVersion===null?result:{...result,policyVersion};

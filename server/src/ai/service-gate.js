@@ -1,3 +1,5 @@
+import {resolveAiConfig,createAIJsonFromEnv} from './provider.js';
+import {createProviderBudget} from './provider-budget.js';
 /** Policies affect only explicitly configured development workers/APIs; production ignores stored dev values. */
 export async function aiServiceEnabled(db,key,mode){
  if(mode!=='development')return true;
@@ -15,10 +17,10 @@ export async function lockAiServiceEnabled(tx,key,mode){
  * same configured provider the workers use. Results are cached for 30s so
  * panel refreshes cannot burn provider budget. Never throws.
  */
-let probeCache = {at: 0, result: null};
-export async function probeAiProvider({force = false} = {}) {
+let probeCache = {at: 0, result: null}, probeInFlight;
+async function runProbe({budget} = {}) {
   const now = Date.now();
-  if (!force && probeCache.result && now - probeCache.at < 30000) return probeCache.result;
+
   let config;
   try { config = resolveAiConfig(process.env); } catch { config = {provider: 'unknown', model: null, apiKey: undefined}; }
   let result;
@@ -27,7 +29,8 @@ export async function probeAiProvider({force = false} = {}) {
   } else {
     const started = Date.now();
     try {
-      const generateJson = createAIJsonFromEnv(process.env, {category: 'background'});
+      if (!budget) throw Error('Shared provider budget unavailable');
+      const generateJson = createAIJsonFromEnv(process.env, {budget,category: 'interactive',timeoutMs:10000});
       const value = await generateJson({system: 'Reply with JSON only.', text: 'Reply with {"ok":true}.', temperature: 0, maxTokens: 16});
       const ok = Boolean(value && typeof value === 'object' && value.ok === true);
       result = {status: ok ? 'ok' : 'degraded', provider: config.provider, model: config.model, latencyMs: Date.now() - started, checkedAt: new Date().toISOString(), ...(ok ? {} : {error: 'unexpected_probe_response'})};
@@ -39,9 +42,14 @@ export async function probeAiProvider({force = false} = {}) {
   return result;
 }
 
-export function registerAiHealthRoutes(app, {requireAdmin}) {
+export async function probeAiProvider({budget} = {}) {
+  if (probeCache.result && Date.now()-probeCache.at < 30000) return probeCache.result;
+  if (!probeInFlight) probeInFlight=runProbe({budget}).finally(()=>{probeInFlight=null});
+  return probeInFlight;
+}
+export function registerAiHealthRoutes(app, {requireAdmin,redis}) {
   app.get('/api/admin/ai/health', requireAdmin, async (_req, res, next) => {
-    try { res.set('Cache-Control', 'no-store'); res.json(await probeAiProvider()); }
+    try { res.set('Cache-Control', 'no-store'); res.json(await probeAiProvider({budget:createProviderBudget(redis)})); }
     catch (e) { next(e) }
   });
 }

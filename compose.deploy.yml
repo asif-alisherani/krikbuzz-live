@@ -24,21 +24,22 @@ x-server: &server
     AICREDITS_BASE_URL: ${AICREDITS_BASE_URL:-https://api.aicredits.in/v1}
     GEMINI_API_KEY: ${GEMINI_API_KEY:-}
     GEMINI_MODEL: ${GEMINI_MODEL:-}
-    # Empty means "use the provider-aware code defaults" (AICredits: 120/min,
-    # 300k/day; Gemini free tier: 15/min, 500/day). Set explicitly to cap at
+    # Empty means "use the provider-aware code defaults" (AICredits: 30/min,
+    # 16k/day; Gemini free tier: 15/min, 500/day). Set explicitly to cap at
     # your key's own RPM (see GET https://api.aicredits.in/v1/key).
     AI_PROVIDER_RPM: ${AI_PROVIDER_RPM:-}
     AI_PROVIDER_RPD: ${AI_PROVIDER_RPD:-}
     AI_INTERACTIVE_RESERVED_RPM: ${AI_INTERACTIVE_RESERVED_RPM:-}
     AI_INTERACTIVE_RESERVED_RPD: ${AI_INTERACTIVE_RESERVED_RPD:-}
     AI_PROVIDER_BUDGET_NAMESPACE: ${AI_PROVIDER_BUDGET_NAMESPACE:-default}
-    AI_COMMENTARY_MAX_ATTEMPTS: ${AI_COMMENTARY_MAX_ATTEMPTS:-8}
+    AI_COMMENTARY_MAX_ATTEMPTS: ${AI_COMMENTARY_MAX_ATTEMPTS:-3}
     MATCH_SUMMARY_AI_ENABLED: ${MATCH_SUMMARY_AI_ENABLED:-false}
     MATCH_SUMMARY_AI_QUOTA_CONFIRMED: ${MATCH_SUMMARY_AI_QUOTA_CONFIRMED:-false}
     MATCH_SUMMARY_DAILY_LIMIT: ${MATCH_SUMMARY_DAILY_LIMIT:-0}
     TRUST_PROXY_HOPS: '1'
-    DEMO_TICK_MS: ${DEMO_TICK_MS:-2500}
-    FICTIONAL_FIXTURES_ENABLED: ${FICTIONAL_FIXTURES_ENABLED:-false}
+    DEMO_TICK_MS: ${DEMO_TICK_MS:-5000}
+    DEMO_MATCH_GAP_MS: ${DEMO_MATCH_GAP_MS:-60000}
+    FICTIONAL_FIXTURES_ENABLED: ${FICTIONAL_FIXTURES_ENABLED:-true}
     VISUAL_SIMULATION_ENABLED: ${VISUAL_SIMULATION_ENABLED:-false}
     AVATAR_STORAGE: ${AVATAR_STORAGE:-database}
     AVATAR_STORAGE_DIR: ${AVATAR_STORAGE_DIR:-data/avatars}
@@ -50,6 +51,7 @@ x-server: &server
     S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-false}
     S3_PREFIX: ${S3_PREFIX:-avatars}
     COMMENTARY_CONCURRENCY: ${COMMENTARY_CONCURRENCY:-3}
+    RETENTION_DELETE_ENABLED: ${RETENTION_DELETE_ENABLED:-false}
     RETENTION_INTERVAL_MS: ${RETENTION_INTERVAL_MS:-3600000}
     RETENTION_OUTBOX_DAYS: ${RETENTION_OUTBOX_DAYS:-30}
     RETENTION_AI_USAGE_DAYS: ${RETENTION_AI_USAGE_DAYS:-90}
@@ -120,15 +122,13 @@ services:
     depends_on:
       migrate: {condition: service_completed_successfully}
     restart: 'no'
-  # Run explicitly with --profile fictional run --rm fictional-seed after migration.
-  # This does not activate fictional matches; the simulator flag is separate.
+  # Seed fictional teams before the simulator starts. The simulator flag controls activation.
   fictional-seed:
     <<: *server
     environment:
       <<: *server-env
       DATABASE_URL: postgresql://krikbuzz_worker:${WORKER_DB_PASSWORD:?Set WORKER_DB_PASSWORD}@postgres:5432/${POSTGRES_DB:?Set POSTGRES_DB}?schema=public
     command: ['node', 'server/src/fixtures/seed-fictional-pool.js']
-    profiles: ['fictional']
     depends_on:
       migrate: {condition: service_completed_successfully}
     restart: 'no'
@@ -153,6 +153,7 @@ services:
     command: ['node', 'server/src/simulator/index.js']
     depends_on:
       seed: {condition: service_completed_successfully}
+      fictional-seed: {condition: service_completed_successfully}
       redis: {condition: service_healthy}
   visuals:
     <<: *server
@@ -172,7 +173,7 @@ services:
     depends_on:
       seed: {condition: service_completed_successfully}
       redis: {condition: service_healthy}
-  # Mandatory (M6): per-ball AI commentary worker. Requires GEMINI_API_KEY in the
+  # Mandatory (M6): per-ball AI commentary worker. Requires AICREDITS_API_KEY or GEMINI_API_KEY in the
   # env file; without it this worker exits with a clear error and commentary
   # remains labelled factual fallback only (never passed off as AI).
   ai:
@@ -190,6 +191,7 @@ services:
       <<: *server-env
       DATABASE_URL: postgresql://krikbuzz_worker:${WORKER_DB_PASSWORD:?Set WORKER_DB_PASSWORD}@postgres:5432/${POSTGRES_DB:?Set POSTGRES_DB}?schema=public
     command: ['node', 'server/src/retention/worker.js']
+    profiles: ['retention']
     depends_on:
       seed: {condition: service_completed_successfully}
       redis: {condition: service_healthy}

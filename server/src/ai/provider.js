@@ -102,13 +102,12 @@ export function createOpenAICompatibleJson({
   const base = normalizeBaseUrl(baseUrl);
   return async ({system, text, schema, maxTokens}) => {
     if (!apiKey) throw Error('AI provider is not configured');
-    if (budget) await budget.acquire(category);
-
     const send = async (withJsonMode) => {
+      if (budget) await budget.acquire(category);
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
       try {
-        return await fetchImpl(`${base}/chat/completions`, {
+        const response = await fetchImpl(`${base}/chat/completions`, {
           method: 'POST',
           headers: {authorization: `Bearer ${apiKey}`, 'content-type': 'application/json'},
           signal: controller.signal,
@@ -123,6 +122,8 @@ export function createOpenAICompatibleJson({
             ...(withJsonMode ? {response_format: {type: 'json_object'}} : {})
           })
         });
+        if (!response.ok) return {ok:false,status:response.status,headers:response.headers,hint:response.status===400?await responseHint(response):''};
+        return {ok:true,value:await response.json()};
       } finally {
         clearTimeout(timer);
       }
@@ -130,7 +131,7 @@ export function createOpenAICompatibleJson({
 
     let res = await send(true);
     if (!res.ok && res.status === 400) {
-      const hint = await responseHint(res);
+      const hint = res.hint;
       if (/response_format|json_object/i.test(hint)) res = await send(false);
     }
     if (!res.ok) {
@@ -138,7 +139,7 @@ export function createOpenAICompatibleJson({
       if (delay && budget) await budget.coolDown(delay);
       throw new AiProviderError(res.status, delay);
     }
-    const value = await res.json();
+    const value = res.value;
     try {
       return parseJsonContent(extractContent(value));
     } catch {

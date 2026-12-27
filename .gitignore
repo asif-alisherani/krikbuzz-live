@@ -2,7 +2,14 @@ node_modules/
 .env
 .env.*
 !.env.example
+!.env.deploy.example
+infra/deploy.env
 dist/
 coverage/
+__pycache__/
+*.pyc
 *.log
-.pytest_cache/
+*.pem
+*.key
+*.pfx
+backups/

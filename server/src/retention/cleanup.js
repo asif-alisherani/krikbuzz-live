@@ -37,7 +37,7 @@ export async function runRetentionCleanup(db, {now = new Date(), dryRun = false,
     await sweep(name, accessor, whereForCutoff(cutoff(d)));
   };
 
-  await sweepDays('outbox_events', 'outboxEvent', 'outboxEvents', 30, lt => ({dispatched_at: {not: null, lt}}));
+  await sweepDays('outbox_events', 'outboxEvent', 'outboxEvents', 30, lt => ({dispatched_at: {not: null, lt},last_error_code:null}));
   await sweepDays('ai_usage_logs', 'aIUsageLog', 'aiUsageLogs', 90, lt => ({created_at: {lt}}));
   await sweepDays('login_attempts', 'loginAttempt', 'loginAttempts', 90, lt => ({created_at: {lt}}));
   await sweepDays('password_reset_tokens', 'passwordResetToken', 'passwordResetTokens', 7, lt => ({OR: [

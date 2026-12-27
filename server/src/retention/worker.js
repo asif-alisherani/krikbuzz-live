@@ -26,7 +26,7 @@ let stopping = false, timer;
 async function tick() {
   if (stopping) return;
   try {
-    const results = await runRetentionCleanup(db, {retentionDays});
+    const results = await runRetentionCleanup(db, {retentionDays,dryRun:process.env.RETENTION_DELETE_ENABLED!=='true'});
     console.log('[retention] cleanup complete', JSON.stringify(results));
     monitor.success();
   } catch (error) {

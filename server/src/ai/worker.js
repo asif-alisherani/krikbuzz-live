@@ -19,9 +19,10 @@ const redis=createClient({url:process.env.REDIS_URL||'redis://localhost:6379',di
 const budget=createProviderBudget(redis);
 const maxAttempts=Number(process.env.AI_COMMENTARY_MAX_ATTEMPTS||8);if(!Number.isInteger(maxAttempts)||maxAttempts<1||maxAttempts>100)throw Error('Invalid AI_COMMENTARY_MAX_ATTEMPTS');
 const concurrency=Math.min(10,Math.max(1,Number(process.env.COMMENTARY_CONCURRENCY||3)||3));
-const generate=createCommentaryGenerator(createAIJsonFromEnv(process.env,{budget,category:'background'}));
+const backgroundGenerate=createAIJsonFromEnv(process.env,{budget,category:'background',timeoutMs:10000});
+const generate=createCommentaryGenerator(backgroundGenerate);
 const summaryEnabled=process.env.MATCH_SUMMARY_AI_ENABLED==='true'&&process.env.MATCH_SUMMARY_AI_QUOTA_CONFIRMED==='true'&&!!(process.env.AI_MODEL||process.env.AICREDITS_MODEL||process.env.GEMINI_MODEL)&&/^([1-9]\d{0,2}|1000)$/.test(process.env.MATCH_SUMMARY_DAILY_LIMIT||'');
-const summaryGenerate=summaryEnabled?createMatchSummaryGenerator(createAIJsonFromEnv(process.env,{budget,category:'background'})):null;
+const summaryGenerate=summaryEnabled?createMatchSummaryGenerator(backgroundGenerate):null;
 const summaryLimit=summaryEnabled?Number(process.env.MATCH_SUMMARY_DAILY_LIMIT):0;
 const monitor=connectHeartbeatReporter('ai-worker');
 let stopping=false,timer,inFlight=null,deferredUntil=0;
@@ -30,7 +31,7 @@ function schedule(ms){if(!stopping)timer=setTimeout(loop,ms)}
 async function loop(){
  if(stopping)return;
  if(deferredUntil>Date.now()){monitor.success();schedule(Math.min(5000,deferredUntil-Date.now()));return}
- inFlight=(async()=>{const summary=summaryEnabled?await processMatchSummary(db,summaryGenerate,{dailyLimit:summaryLimit,policyMode}):0;if(summary)return summary;const inningsSummary=summaryEnabled?await processInningsSummaryBatch(db,summaryGenerate,{policyMode,onDeferred:ms=>{deferredUntil=Math.max(deferredUntil,Date.now()+ms)}}):0;return inningsSummary||await processCommentaryBatch(db,generate,{policyMode,maxAttempts,concurrency,onDeferred:ms=>{deferredUntil=Math.max(deferredUntil,Date.now()+ms)}})})();
+ inFlight=(async()=>{const summary=summaryEnabled?await processMatchSummary(db,summaryGenerate,{dailyLimit:summaryLimit,policyMode}):0;if(summary)return summary;const inningsSummary=summaryEnabled?await processInningsSummaryBatch(db,backgroundGenerate,{policyMode,onDeferred:ms=>{deferredUntil=Math.max(deferredUntil,Date.now()+ms)}}):0;return inningsSummary||await processCommentaryBatch(db,generate,{policyMode,maxAttempts,concurrency,onDeferred:ms=>{deferredUntil=Math.max(deferredUntil,Date.now()+ms)}})})();
  try{const count=await inFlight;monitor.success();schedule(count?0:300)}
  catch(e){monitor.failure();console.error('Commentary worker failed:',e.message);schedule(2000)}
  finally{inFlight=null}

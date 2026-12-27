@@ -157,9 +157,20 @@ test('provider budget defaults differ per provider; explicit env always wins', (
   );
   assert.deepEqual(
     (() => { const c = readProviderBudgetConfig({AI_PROVIDER: 'aicredits'}); return [c.rpm, c.rpd, c.interactiveRpm, c.interactiveRpd]; })(),
-    [120, 300000, 20, 10000]
+    [30, 16000, 5, 1000]
   );
-  assert.equal(readProviderBudgetConfig({AICREDITS_API_KEY: 'sk-x'}).rpm, 120);
+  assert.equal(readProviderBudgetConfig({AICREDITS_API_KEY: 'sk-x'}).rpm, 30);
   assert.equal(readProviderBudgetConfig({AI_PROVIDER: 'aicredits', AI_PROVIDER_RPM: '45'}).rpm, 45);
   assert.equal(readProviderBudgetConfig({AI_PROVIDER_RPM: '45'}).rpm, 45);
+});
+
+test('JSON-mode fallback reserves a second request before calling provider', async () => {
+  const {calls,fetchImpl}=recorder(n=>n===1
+    ? mockResponse({status:400,body:{},hintText:'response_format unsupported'})
+    : mockResponse({body:okBody('{"ok":true}')}));
+  let reservations=0;
+  const generate=createOpenAICompatibleJson({apiKey:'sk-test',fetchImpl,budget:{acquire:async()=>{reservations++},coolDown:async()=>{}}});
+  assert.deepEqual(await generate({system:'s',text:'t',schema:{}}),{ok:true});
+  assert.equal(reservations,2);
+  assert.equal(calls.length,2);
 });

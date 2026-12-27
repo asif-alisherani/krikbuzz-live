@@ -44,7 +44,7 @@ export function readProviderBudgetConfig(env=process.env){
  const requested=(env.AI_PROVIDER||'').trim().toLowerCase();
  const aicredits=requested==='aicredits'||requested==='openai-compatible'||requested==='mistral'
   ||(requested===''&&!!(env.AICREDITS_API_KEY||env.AI_API_KEY)&&!env.GEMINI_API_KEY);
- const defaults=aicredits?{rpm:120,rpd:300000,reserveRpm:20,reserveRpd:10000}:{rpm:15,rpd:500,reserveRpm:3,reserveRpd:100};
+ const defaults=aicredits?{rpm:30,rpd:16000,reserveRpm:5,reserveRpd:1000}:{rpm:15,rpd:500,reserveRpm:3,reserveRpd:100};
  const rpm=integer(env.AI_PROVIDER_RPM,defaults.rpm,1,100000,'AI_PROVIDER_RPM');
  const rpd=integer(env.AI_PROVIDER_RPD,defaults.rpd,1,10000000,'AI_PROVIDER_RPD');
  const interactiveRpm=integer(env.AI_INTERACTIVE_RESERVED_RPM,Math.min(defaults.reserveRpm,rpm-1),0,rpm-1,'AI_INTERACTIVE_RESERVED_RPM');

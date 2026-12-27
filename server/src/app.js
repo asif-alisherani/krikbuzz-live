@@ -163,7 +163,7 @@ export function createApp({db,redis,jwtSecret,origin='http://localhost:5173',aut
   registerFanFavorites(app,{db,requireFan,authLimiter,fail});
   registerAvatarRoutes(app,{db,requireFan,authLimiter,fail,storage:avatarStorage});
   registerUserReports(app,{db,requireFan,requireAdmin,fail});
-  registerAiHealthRoutes(app,{requireAdmin});
+  registerAiHealthRoutes(app,{requireAdmin,redis});
   registerAdminOperations(app,{db,requireAdmin,authLimiter,fail,aiConfigured:aiProviderConfigured});
   registerOps(app,{db,redis,requireAdmin,aiConfigured:aiProviderConfigured});registerServiceMonitoring(app,{db,redis,requireAdmin,simulatorManager,hubHealth,mode:servicePolicyMode==='development'?'development':'competition'});
   registerServicePolicy(app,{db,requireAdmin,jwtSecret,authLimiter,mode:servicePolicyMode==='development'?'development':'competition'});
