@@ -88,3 +88,5 @@ test('valid compact batch lines are published even when another item requires re
  assert.equal(failed[0].ball_id,'ball-2');
  assert.equal(failed[0].ai_job_status,'PENDING');
 });
+
+test('participant names are loaded once per commentary batch',async()=>{const {db,updated}=fakeDb();const orig=db.ball.findUnique;db.ball.findUnique=async args=>({...await orig(args),batter_id:'batter',bowler_id:'bowler'});let lookups=0;db.player={findMany:async()=>{lookups++;return [{id:'batter',name:'Batter'},{id:'bowler',name:'Bowler'}]}};await processCommentaryBatch(db,()=>{throw Error('not used')},{concurrency:2,generateBatch:async balls=>balls.map(ball=>ball.commentaryParticipants.bowler+' to '+ball.commentaryParticipants.batter)});assert.equal(lookups,1);assert.equal(updated.length,2);assert.ok(updated.every(u=>u.text==='Bowler to Batter'))});
