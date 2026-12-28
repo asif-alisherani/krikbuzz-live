@@ -48,3 +48,23 @@ export function createBatchedCommentaryGenerator(generateJson) {
   return lines;
  }
 }
+
+/** Compact AICredits batch: select a grounded wording per delivery in input order.
+ * A length mismatch makes positions ambiguous, so reject the entire response.
+ * An invalid value in an otherwise aligned response affects only that delivery.
+ * No unchecked provider text enters the public feed.
+ */
+export function createCompactBatchedCommentaryGenerator(generateJson) {
+ return async balls=>{
+  if(!Array.isArray(balls)||balls.length<1||balls.length>10)throw Error('Invalid commentary batch');
+  const options=balls.map(commentaryOptions);
+  const text=JSON.stringify({balls:balls.map((b,i)=>({legal:b.legal,batRuns:b.bat_runs,extraRuns:b.extra_runs,extraType:b.extra_type,wicketType:b.wicket_type,wording:options[i]}))});
+  const value=await generateJson({
+   system:'For each ball in input order, select wording 0 or 1. Return only one object with the key choices and an array of exactly '+balls.length+' integers, each 0 or 1. Use the supplied delivery facts only.',
+   text,schema:{type:'OBJECT',properties:{choices:{type:'ARRAY',minItems:balls.length,maxItems:balls.length,items:{type:'INTEGER',enum:[0,1]}}},required:['choices']},
+   maxTokens:32+balls.length*6
+  });
+  if(!value||Object.keys(value).length!==1||!Array.isArray(value.choices)||value.choices.length!==balls.length)throw Error('Unverified commentary batch');
+  return value.choices.map((choice,i)=>choice===0||choice===1?options[i][choice]:null);
+ };
+}

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createBatchedCommentaryGenerator,commentaryOptions} from '../src/ai/commentary.js';
+import {createBatchedCommentaryGenerator,createCompactBatchedCommentaryGenerator,commentaryOptions} from '../src/ai/commentary.js';
 const balls=[
  {legal:true,bat_runs:4,extra_runs:0,extra_type:null,wicket_type:null},
  {legal:false,bat_runs:0,extra_runs:1,extra_type:'WIDE',wicket_type:null},
@@ -24,4 +24,16 @@ test('malformed, duplicate, missing and hallucinated batch outputs are rejected'
   [row(0),row(1),{...row(2),text:'Invented 99 runs'}],
   [row(0),row(1),{...row(2),i:-1}]
  ]) await assert.rejects(createBatchedCommentaryGenerator(async()=>({choices}))(balls),/Unverified/);
+});
+
+test('compact batches make grounded selections and isolate invalid items',async()=>{
+ let calls=0;
+ const generate=createCompactBatchedCommentaryGenerator(async args=>{
+  calls++;assert.equal(JSON.parse(args.text).balls.length,3);
+  assert.equal(args.schema.properties.choices.minItems,3);
+  return {choices:[0,99,1]};
+ });
+ assert.deepEqual(await generate(balls),[commentaryOptions(balls[0])[0],null,commentaryOptions(balls[2])[1]]);
+ assert.equal(calls,1);
+ for(const output of [{choices:[0,1]},{choices:[0,1,0],extra:'fake'},{choices:'0,1,0'}])await assert.rejects(createCompactBatchedCommentaryGenerator(async()=>output)(balls),/Unverified/);
 });
