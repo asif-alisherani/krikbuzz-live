@@ -7,7 +7,7 @@ function calculate(key,input){const cached=cache.get(key);if(cached&&Date.now()-
  const promise=new Promise((resolve,reject)=>{let settled=false;const worker=new Worker(new URL('./probability-worker.js',import.meta.url),{workerData:input});const timeout=setTimeout(()=>finish(Error('Estimate timed out')),5000);timeout.unref();function finish(error,result){if(settled)return;settled=true;clearTimeout(timeout);void worker.terminate();error?reject(error):resolve(result)}worker.once('message',m=>m.error?finish(Error(m.error)):finish(null,m.result));worker.once('error',e=>finish(e));worker.once('exit',code=>{if(!settled)finish(Error(`Estimate worker exited (${code})`))})}).then(value=>{cache.set(key,{at:Date.now(),value});while(cache.size>MAX_CACHE)cache.delete(cache.keys().next().value);return value}).finally(()=>{running--;activeByKey.delete(key)});activeByKey.set(key,{promise,waiters:1});return promise;
 }
 /** Separate optional endpoint; does not change official live or websocket payloads. */
-export function registerWinProbability(app,{db,fail,requireAdmin=null,authLimiter=null}){
+export function registerWinProbability(app,{db,fail,requireAdmin=null,authLimiter=null,enabled=process.env.WIN_PROBABILITY_ENABLED!=='false'}){
  if(requireAdmin){
   const calibrateLimit=async(req,res,next)=>{if(typeof authLimiter!=='function')return next();try{const out=await authLimiter(`admin-action:${req.admin.id}`);if(!out.allowed){res.set('Retry-After',String(out.retryAfter));return fail(res,429,'RATE_LIMITED','Too many admin actions. Try again later.')}next()}catch{return fail(res,503,'CALIBRATION_UNAVAILABLE','Calibration is temporarily unavailable.')}};
   app.get('/api/admin/win-probability/calibration',requireAdmin,async(_req,res,next)=>{try{
@@ -30,6 +30,12 @@ export function registerWinProbability(app,{db,fail,requireAdmin=null,authLimite
   }catch(e){next(e)}});
  }
  app.get('/api/matches/:id/win-probability',async(req,res,next)=>{try{
+  if(!enabled){
+   res.set('Cache-Control','no-store');
+   const match=await db.match.findUnique({where:{id:req.params.id},select:{id:true}});
+   if(!match)return fail(res,404,'MATCH_NOT_FOUND','Match not found.');
+   return res.json({available:false,reason:'Win probability is disabled on this deployment.'});
+  }
   const state=await db.$transaction(async tx=>{
    const match=await tx.match.findUnique({where:{id:req.params.id},select:{last_seq:true,current_innings_id:true}});if(!match)return null;if(match.last_seq>BigInt(Number.MAX_SAFE_INTEGER))throw Error('Unsafe match sequence');
    if(!match.current_innings_id)return {available:false,reason:'No live innings is available.'};
