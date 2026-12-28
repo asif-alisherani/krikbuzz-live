@@ -47,3 +47,9 @@ test('Gemini budget denial prevents network calls; status and Retry-After are sa
  budget.acquire=async()=>{};await assert.rejects(generate({system:'x',text:'x',schema:{}}),e=>e.status===429&&e.retryAfterMs===90000&&!e.message.includes('secret-test-key'));
  assert.equal(fetches,1);assert.equal(cooldown,90000);
 });
+
+test('compact Ask choices map only to grounded lookups',async()=>{
+ const labels=['UNKNOWN','TOP_SCORER','CURRENT_SCORE','RUN_RATE','WICKETS'];
+ for(let i=0;i<labels.length;i++){for(const choice of [i,String(i)]){let captured;const classify=createAskClassifier(async input=>{captured=input;return {intent:choice}});assert.equal(await classify('Who is the top scorer?'),labels[i]);assert.deepEqual(captured.schema.properties.intent.enum,['0','1','2','3','4']);assert.deepEqual(JSON.parse(captured.text),{question:'Who is the top scorer?'});}}
+ for(const output of [{intent:5},{intent:'01'},{intent:true},{intent:1,answer:'100'},[],{},null])await assert.rejects(createAskClassifier(async()=>output)('x'),/Invalid AI intent/);
+});
