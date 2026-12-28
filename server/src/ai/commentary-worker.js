@@ -1,4 +1,5 @@
 import {ProviderBudgetError} from './provider-budget.js';
+import {logAiFailure} from './provider.js';
 import {aiServiceEnabled,lockAiServiceEnabled} from './service-gate.js';
 
 /** Claim only commentary jobs, invoke AI outside transactions, finalize iff lease is still ours. */
@@ -66,7 +67,7 @@ export async function processClaimedCommentaryJob(db, generate, job, {maxAttempt
     const deferred = error instanceof ProviderBudgetError;
     const delay = Math.max(1000, Math.min(86400000, Number(error.retryAfterMs) || Math.min(60000, 1000 * 2 ** Math.min(job.attempts, 6))));
     if (deferred || error.retryAfterMs > 0) onDeferred(delay);
-    if (!deferred) console.error('Commentary generation failed:', error.message);
+    logAiFailure('commentary-worker',error);
     await db.$transaction(async tx => {
       const claimed = await tx.$queryRaw`SELECT id FROM outbox_events WHERE id=${job.id}::uuid AND claim_token=${job.claim_token}::uuid AND dispatched_at IS NULL FOR UPDATE`;
       if (!claimed.length) return;
