@@ -50,3 +50,16 @@ test('Aiven public TLS Valkey URI is normalized and does not require a private C
  const configured=cloudEnvironment({...env,REDIS_URL:'valkeys://default:password@cache.example:123',AIVEN_VALKEY_CA_PEM:''},'workers');
  try{assert.equal(configured.env.REDIS_URL,'rediss://default:password@cache.example:123');assert.notEqual(configured.env.NODE_TLS_REJECT_UNAUTHORIZED,'0');assert.ok(existsSync(configured.env.NODE_EXTRA_CA_CERTS))}finally{configured.cleanup()}
 });
+
+import {registerWinProbability} from '../src/matches/probability.js';
+test('cloud disables expensive estimates by default, opt-in is explicit',()=>{
+ for(const [value,wanted] of [[undefined,'false'],['true','true'],['false','false']]){const configured=cloudEnvironment({...env,WIN_PROBABILITY_ENABLED:value},'api');try{assert.equal(configured.env.WIN_PROBABILITY_ENABLED,wanted)}finally{configured.cleanup()}}
+});
+test('disabled estimate performs no snapshot transaction or simulation',async()=>{
+ let handler,lookups=0;const app={get(path,fn){if(path==='/api/matches/:id/win-probability')handler=fn}};
+ const db={match:{findUnique:async({where})=>{lookups++;return where.id==='demo'?{id:'demo'}:null}},$transaction(){throw Error('Must not start transaction')}};
+ const fail=(res,status,code)=>{res.status=status;res.body={code}};
+ registerWinProbability(app,{db,fail,enabled:false});
+ for(const id of ['demo','missing']){const res={set(){},json(body){this.body=body}};await handler({params:{id}},res,e=>{throw e});if(id==='demo')assert.equal(res.body.available,false);else assert.equal(res.status,404)}
+ assert.equal(lookups,2);
+});
