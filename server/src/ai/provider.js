@@ -29,6 +29,22 @@ export class AiProviderError extends Error {
   }
 }
 
+// Log only controlled diagnostic categories. Never log provider bodies, prompts,
+// fan messages, API keys, URLs or arbitrary error strings.
+const logTimes = new Map();
+export function logAiFailure(stage, error) {
+  const known = ['AI_BUDGET_UNAVAILABLE','AI_QUOTA_DEFERRED','AI_POLICY_UNAVAILABLE'];
+  const outputErrors = ['Invalid AI response','Invalid AI intent','Invalid moderation response','Unverified commentary','Unverified commentary batch','Unverified commentary batch item','AI provider is not configured'];
+  const reason = Number.isInteger(error?.status) && error.status >= 400 && error.status <= 599 ? 'HTTP_'+error.status
+    : known.includes(error?.code) ? error.code
+    : ['AbortError','TimeoutError'].includes(error?.name) ? 'TIMEOUT'
+    : outputErrors.includes(error?.message) ? error.message : 'UNCLASSIFIED_FAILURE';
+  const key = stage+':'+reason, now=Date.now();
+  if (now-(logTimes.get(key)||0)<30000) return;
+  logTimes.set(key,now);
+  console.warn('[ai-diagnostic]',stage,reason);
+}
+
 function retryDelay(response) {
   const raw = response.headers?.get?.('Retry-After');
   let ms = 0;
@@ -100,7 +116,11 @@ export function createOpenAICompatibleJson({
 } = {}) {
   if (!validModelId(model)) throw Error('Invalid AI model identifier');
   const base = normalizeBaseUrl(baseUrl);
+  let jsonModeSupported = true;
   return async ({system, text, schema, maxTokens}) => {
+    // OpenAI-compatible JSON mode enforces JSON syntax, not the requested keys.
+    // Carry the caller's exact schema in trusted instructions even in plain-mode fallback.
+    const systemPrompt = schema?.properties ? `${system}\nReturn only a JSON object matching this output schema, with no extra keys or prose: ${JSON.stringify(schema)}` : system;
     if (!apiKey) throw Error('AI provider is not configured');
     const send = async (withJsonMode) => {
       if (budget) await budget.acquire(category);
@@ -114,7 +134,7 @@ export function createOpenAICompatibleJson({
           body: JSON.stringify({
             model,
             messages: [
-              {role: 'system', content: system},
+              {role: 'system', content: systemPrompt},
               {role: 'user', content: text}
             ],
             temperature: 0,
@@ -129,10 +149,10 @@ export function createOpenAICompatibleJson({
       }
     };
 
-    let res = await send(true);
-    if (!res.ok && res.status === 400) {
+    let res = await send(jsonModeSupported);
+    if (jsonModeSupported && !res.ok && res.status === 400) {
       const hint = res.hint;
-      if (/response_format|json_object/i.test(hint)) res = await send(false);
+      if (/response_format|json_object/i.test(hint)) { jsonModeSupported = false; res = await send(false); }
     }
     if (!res.ok) {
       const delay = retryDelay(res);
