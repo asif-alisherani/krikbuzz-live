@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createBatchedCommentaryGenerator,createCompactBatchedCommentaryGenerator,commentaryOptions} from '../src/ai/commentary.js';
+import {createBatchedCommentaryGenerator,createCompactBatchedCommentaryGenerator,commentaryOptions,broadcastCommentaryOptions} from '../src/ai/commentary.js';
 const balls=[
  {legal:true,bat_runs:4,extra_runs:0,extra_type:null,wicket_type:null},
  {legal:false,bat_runs:0,extra_runs:1,extra_type:'WIDE',wicket_type:null},
@@ -33,7 +33,14 @@ test('compact batches make grounded selections and isolate invalid items',async(
   assert.equal(args.schema.properties.choices.minItems,3);
   return {choices:[0,99,1]};
  });
- assert.deepEqual(await generate(balls),[commentaryOptions(balls[0])[0],null,commentaryOptions(balls[2])[1]]);
+ assert.deepEqual(await generate(balls),[broadcastCommentaryOptions(balls[0])[0],null,broadcastCommentaryOptions(balls[2])[1]]);
  assert.equal(calls,1);
  for(const output of [{choices:[0,1]},{choices:[0,1,0],extra:'fake'},{choices:'0,1,0'}])await assert.rejects(createCompactBatchedCommentaryGenerator(async()=>output)(balls),/Unverified/);
+});
+
+test('broadcast commentary uses only stored names, dismissal and score',async()=>{
+ const ball={...balls[2],commentaryParticipants:{bowler:'Akash Rao',batter:'Rohan Menon'},score_after:{runs:19,wickets:2,legalBalls:8}};
+ const generate=createCompactBatchedCommentaryGenerator(async args=>{assert.equal(args.text.includes('Rohan Menon'),false);return {choices:[0]}});
+ assert.equal((await generate([ball]))[0],'Akash Rao to Rohan Menon: Bowled! The batter is out. Score: 19/2 after 1.2 overs.');
+ assert.match(broadcastCommentaryOptions(balls[0])[0],/Four runs/);
 });

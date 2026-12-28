@@ -4,3 +4,5 @@ test('commentary translations recognize committed templates only',()=>{const cas
 
 import {localizeDynamicMessage} from '../src/dynamic-message-i18n.js';
 test('dynamic errors and prediction notices use bounded exact templates',()=>{assert.equal(localizeDynamicMessage('Too many questions. Try again in 12 seconds.','hi'),'बहुत अधिक सवाल। 12 सेकंड बाद फिर प्रयास करें।');assert.equal(localizeDynamicMessage('Prediction submitted: 6-10 runs.','hi'),'अनुमान भेजा गया: 6-10 रन।');assert.equal(localizeDynamicMessage('Prediction submitted: unknown runs.','hi'),'Prediction submitted: unknown runs.');assert.equal(localizeDynamicMessage('Too many questions. Try again in 12 seconds.','en'),'Too many questions. Try again in 12 seconds.')});
+
+test('broadcast commentary localizes names and stored score without changing facts',()=>{assert.equal(localizeCommentary('Akash Rao to Rohan Menon: Bowled! The batter is out. Score: 19/2 after 1.2 overs.','hi'),'Akash Rao की गेंद, Rohan Menon: बोल्ड! बल्लेबाज़ आउट है। स्कोर: 19/2, 1.2 ओवर के बाद।');assert.equal(localizeCommentary('Wide ball! 2 extra runs added.','hi'),'वाइड गेंद! 2 अतिरिक्त रन जुड़े।')});
