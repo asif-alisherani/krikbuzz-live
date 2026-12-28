@@ -174,3 +174,15 @@ test('JSON-mode fallback reserves a second request before calling provider', asy
   assert.equal(reservations,2);
   assert.equal(calls.length,2);
 });
+
+
+test('explicit schema reaches AICredits and survives fallback without repeated unsupported requests', async () => {
+  const schema={type:'OBJECT',properties:{intent:{type:'STRING',enum:['TOP_SCORER','UNKNOWN']}},required:['intent']};
+  const {calls,fetchImpl}=recorder(n=>n===1 ? mockResponse({status:400,hintText:'response_format unsupported'}) : mockResponse({body:okBody('{"intent":"TOP_SCORER"}')}));
+  const generate=createOpenAICompatibleJson({apiKey:'sk-test',fetchImpl});
+  for(let i=0;i<2;i++)assert.deepEqual(await generate({system:'Classify only',text:'who is top scorer?',schema}),{intent:'TOP_SCORER'});
+  assert.equal(calls.length,3);
+  for(const {body} of calls)assert.ok(body.messages[0].content.includes(JSON.stringify(schema)));
+  assert.equal('response_format' in calls[1].body,false);
+  assert.equal('response_format' in calls[2].body,false);
+});
