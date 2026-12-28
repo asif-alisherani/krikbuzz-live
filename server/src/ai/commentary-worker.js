@@ -29,7 +29,12 @@ export async function processCommentaryBatch(db, generate, {maxAttempts = 8, lea
     let batchError;
     if(valid.length) {
       try {
-        const output=await generateBatch(valid.map(x=>x.ball));
+        // Resolve participant names with one bounded lookup, not a query per ball.
+        // A missing/unavailable name never prevents the factual AI line.
+        const ids=[...new Set(valid.flatMap(({ball})=>[ball.batter_id,ball.bowler_id]).filter(Boolean))];
+        let names=new Map();
+        if(ids.length&&db.player?.findMany)try{const players=await db.player.findMany({where:{id:{in:ids}},select:{id:true,name:true}});names=new Map(players.map(p=>[p.id,p.name]))}catch{/* optional enrichment */}
+        const output=await generateBatch(valid.map(({ball})=>({...ball,commentaryParticipants:{batter:names.get(ball.batter_id),bowler:names.get(ball.bowler_id)}})));
         if(!Array.isArray(output)||output.length!==valid.length||output.some(line=>line!==null&&(typeof line!=='string'||!line.trim())))throw Error('Invalid commentary batch output');
         valid.forEach((x,i)=>lines.set(x.job.id,output[i]));
       } catch(error){batchError=error}
