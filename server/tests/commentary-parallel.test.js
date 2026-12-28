@@ -13,10 +13,11 @@ function fakeDb() {
   };
   const updated = [];
   const createdEvents = [];
+  const failed = [];
   let claimCalls = 0;
   const tx = {
     async $queryRaw() { return [{id: 'leased'}]; },
-    commentary: {async update({where, data}) { updated.push({ball_id: where.ball_id, ...data}); }},
+    commentary: {async update({where, data}) { updated.push({ball_id: where.ball_id, ...data}); },async updateMany({where,data}){failed.push({ball_id:where.ball_id,...data});return {count:1};}},
     outboxEvent: {
       async create({data}) { createdEvents.push(data); },
       async update() {}
@@ -36,7 +37,7 @@ function fakeDb() {
     ball: {async findUnique({where}) { return balls[where.id] || null; }},
     outboxEvent: {async updateMany() { return {count: 1}; }}
   };
-  return {db, updated, createdEvents};
+  return {db, updated, createdEvents, failed};
 }
 
 test('commentary batch processes claimed jobs concurrently', async () => {
@@ -75,4 +76,15 @@ test('batched worker finalizes each claimed ball with one provider request', asy
   assert.equal(count,2);assert.equal(calls,1);
   assert.deepEqual(updated.map(u=>u.text).sort(),['AI ball-1','AI ball-2']);
   assert.equal(createdEvents.length,2);
+});
+
+test('valid compact batch lines are published even when another item requires retry',async()=>{
+ const {db,updated,createdEvents,failed}=fakeDb();
+ await processCommentaryBatch(db,()=>{throw Error('single generation must not run')},{concurrency:2,generateBatch:async()=>['Verified ball one',null]});
+ assert.equal(updated.length,1);
+ assert.equal(updated[0].ball_id,'ball-1');
+ assert.equal(createdEvents.length,1);
+ assert.equal(failed.length,1);
+ assert.equal(failed[0].ball_id,'ball-2');
+ assert.equal(failed[0].ai_job_status,'PENDING');
 });
