@@ -54,7 +54,7 @@ export function cloudEnvironment(env,role) {
     const result={...env,NODE_ENV:'production',SERVICE_OPERATING_MODE:'competition',DATABASE_URL:prisma.href,PG_DIRECT_DATABASE_URL:direct.href,NODE_EXTRA_CA_CERTS:caPath,
       DEMO_TICK_MS:String(tick),DEMO_MATCH_GAP_MS:String(gap),FICTIONAL_FIXTURES_ENABLED:'true',COMMENTARY_BATCH_SIZE:String(batch),COMMENTARY_BATCH_WAIT_MS:String(wait),
       SUPERVISOR_CLIENT_ENABLED:'false',SUPERVISOR_RECOVERY_ENABLED:'false',WORKER_COORDINATION:'required',
-      RETENTION_DELETE_ENABLED:'false',VISUAL_SIMULATION_ENABLED:'false'};
+      RETENTION_DELETE_ENABLED:'false',VISUAL_SIMULATION_ENABLED:'false',WIN_PROBABILITY_ENABLED:env.WIN_PROBABILITY_ENABLED==='true'?'true':'false'};
     if(redis)result.REDIS_URL=redis.href;
     // The child process no longer needs raw PEM text in its environment.
     delete result.AIVEN_POSTGRES_CA_PEM;delete result.AIVEN_VALKEY_CA_PEM;
