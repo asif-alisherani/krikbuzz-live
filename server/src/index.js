@@ -18,7 +18,7 @@ import {createAskLimiter} from './ai/ask-limiter.js';
 import {createSimulatorManager} from './simulator/manager.js';
 import {createMailer} from './auth/mailer.js';
 const secret=process.env.JWT_SECRET;if(!secret||secret.length<32||secret==='replace-with-a-random-secret-at-least-32-characters')throw new Error('JWT_SECRET must be a unique random value of at least 32 characters');
-const db=new PrismaClient();const redis=createClient({url:process.env.REDIS_URL||'redis://localhost:6379'});redis.on('error',e=>console.error('Redis error:',e.message));await redis.connect();
+const db=new PrismaClient(process.env.NODE_ENV==='production'?{transactionOptions:{maxWait:8000,timeout:15000}}:{});const redis=createClient({url:process.env.REDIS_URL||'redis://localhost:6379'});redis.on('error',e=>console.error('Redis error:',e.message));await redis.connect();
 const limiterScript=`local n=redis.call('INCR',KEYS[1]); if n==1 then redis.call('EXPIRE',KEYS[1],ARGV[1]) end; return {n,redis.call('TTL',KEYS[1])}`;
 const authLimiter=async ip=>{const [count,ttl]=await redis.eval(limiterScript,{keys:[`auth:ip:${ip}`],arguments:['600']});return {allowed:count<=20,retryAfter:Math.max(1,ttl)};};
 const reactionReadLimiter=async key=>{const [count,ttl]=await redis.eval(limiterScript,{keys:[`reaction-read:${key}`],arguments:['60']});return {allowed:count<=120,retryAfter:Math.max(1,ttl)}};
