@@ -30,7 +30,7 @@ export async function processCommentaryBatch(db, generate, {maxAttempts = 8, lea
     if(valid.length) {
       try {
         const output=await generateBatch(valid.map(x=>x.ball));
-        if(!Array.isArray(output)||output.length!==valid.length||output.some(line=>typeof line!=='string'||!line.trim()))throw Error('Invalid commentary batch output');
+        if(!Array.isArray(output)||output.length!==valid.length||output.some(line=>line!==null&&(typeof line!=='string'||!line.trim())))throw Error('Invalid commentary batch output');
         valid.forEach((x,i)=>lines.set(x.job.id,output[i]));
       } catch(error){batchError=error}
     }
@@ -40,6 +40,7 @@ export async function processCommentaryBatch(db, generate, {maxAttempts = 8, lea
       return processClaimedCommentaryJob(db,async()=>{
         if(batchError)throw batchError;
         if(!lines.has(job.id))throw Error('Invalid commentary job');
+        if(lines.get(job.id)===null)throw Error('Unverified commentary batch item');
         return lines.get(job.id);
       },job,{maxAttempts,policyMode,onDeferred,loadedBall:ball});
     }));
