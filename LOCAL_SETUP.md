@@ -13,7 +13,7 @@ The development database password in `compose.yml` is for local use only. This g
 
 ## 2. Extract and configure
 
-1. Extract the ZIP. Open a terminal in the extracted `Krikbuzz-Live` folder.
+1. Clone the public repository (or extract an archive). Open a terminal in its root folder.
 2. Create a private environment file:
 
    **macOS/Linux:**
@@ -28,7 +28,7 @@ The development database password in `compose.yml` is for local use only. This g
    ```sh
    node -p "require('node:crypto').randomBytes(48).toString('base64url')"
    ```
-4. Open `.env` in a text editor and replace the `JWT_SECRET` placeholder with the generated value. Keep it private; never commit or share `.env`. The default database and Redis URLs match the included local Docker Compose file. Leave `GEMINI_API_KEY` and VAPID settings empty for now unless you are ready to configure those features.
+4. Open `.env` in a text editor and replace the `JWT_SECRET` placeholder with the generated value. Keep it private; never commit or share `.env`. The default database and Redis URLs match the included local Docker Compose file. Leave AI provider keys and VAPID settings empty unless you are ready to configure those features.
 
 **Important:** The API refuses to start with the example JWT placeholder. You must replace it with your own random value.
 
@@ -86,19 +86,17 @@ Each command must stay running. Use Ctrl+C in each terminal to stop it. Stop the
 
 ## 6. Optional AI features
 
-Without an AI key, the scoreboard and simulator still work. Chat sending and Ask fail closed, and commentary displays a clearly labelled factual fallback rather than an AI-generated line. Commentary requests accumulate until a worker is configured.
+Without a valid private AI key, the scoreboard and simulator still work. Chat sending and Ask fail closed, and commentary shows a clearly labelled factual fallback rather than an AI-generated line. Commentary jobs can accumulate until a worker is configured.
 
-To try the Gemini-backed features:
+The deployed app uses AI Credits with Mistral Nemo; Gemini is supported as an alternative. In your private local .env, select one provider after verifying its access, privacy settings, quota, cost and compatible model:
 
-1. Obtain your own Gemini API key and check the provider's model availability, terms, privacy settings, quota and cost. The app sends chat text for moderation, Ask questions for classification and delivery facts for commentary.
-2. Add `GEMINI_API_KEY=...` to your private `.env` and, if necessary, set `GEMINI_MODEL` to a supported compatible model.
-3. Restart `npm run dev:server` so it reads the new environment, then start this **additional** terminal:
-   ```sh
-   npm run dev:ai
-   ```
-4. Test chat, Ask and commentary yourself. Provider availability, schema compatibility, moderation quality, per-ball coverage, throughput and competition acceptance have **not** been verified with a real key. The AI model selects from constrained factual components; fallback is not AI-generated coverage.
+- AI Credits: set `AI_PROVIDER=aicredits`, `AICREDITS_API_KEY`, `AICREDITS_MODEL=mistralai/mistral-nemo`, `AICREDITS_BASE_URL=https://api.aicredits.in/v1`.
+- Gemini: set `AI_PROVIDER=gemini`, `GEMINI_API_KEY` and a compatible `GEMINI_MODEL`.
+- Set provider RPM/RPD limits and interactive reserves against your actual key quota and cost budget. Never include provider credentials in frontend code or source control.
 
-Never put your key in frontend code, the ZIP, a screenshot, a public repository or chat. The demo can require roughly 34,560 successful commentary requests per day at the 2.5-second target, before retries or other AI calls. Control quota and cost before leaving the worker running.
+Restart the API and start `npm run dev:ai` in another terminal. Commentary is asynchronous and may initially show factual fallback. Ask selects a bounded intent and renders stored facts; the moderation adapter blocks unapproved content. The cloud default batches five deliveries; local defaults may differ. See [AI usage](AI_USAGE.md) for recorded provider evidence and limitations. Actual complete AI coverage is still pending.
+
+For cloud deployments, use [infra/cloud.env.example](infra/cloud.env.example) and [the multi-platform runbook](docs/MULTIPLATFORM_DEPLOYMENT.md), not the local Docker credentials.
 
 ## 7. Optional wicket push notifications
 
